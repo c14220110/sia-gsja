@@ -154,11 +154,15 @@ export async function PUT(req: NextRequest) {
       if (!targetCheck.allowed) {
         return NextResponse.json({ success: false, message: targetCheck.message }, { status: 403 });
       }
-      const payloadCheck = await validateSatelitAdminPayload(caller.satelit_id, {
-        jemaat_id: typeof jemaat_id === 'number' ? jemaat_id : null,
-        pegawai_id: typeof pegawai_id === 'number' ? pegawai_id : null,
-        roles: Array.isArray(roles) ? roles : undefined,
-      });
+      const payloadCheck = await validateSatelitAdminPayload(
+        caller.satelit_id,
+        {
+          jemaat_id: jemaat_id ? Number(jemaat_id) : null,
+          pegawai_id: pegawai_id ? Number(pegawai_id) : null,
+          roles: Array.isArray(roles) ? roles : undefined,
+        },
+        Number(user_id)
+      );
       if (!payloadCheck.allowed) {
         return NextResponse.json({ success: false, message: payloadCheck.message }, { status: 403 });
       }
