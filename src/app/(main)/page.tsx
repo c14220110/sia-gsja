@@ -1193,8 +1193,9 @@ export default function DashboardHome() {
                     Tuhan memanggil kita untuk tidak hanya menjadi jemaat, tetapi juga melayani ladang-Nya.
                     Mari temukan potensi Anda dan bergabunglah bersama tim pelayan kami!
                   </p>
+                  {/* WhatsApp PIC: Maverick (+62 811-4550-697) */}
                   <a
-                    href={`https://wa.me/6287808786143?text=${encodeURIComponent('Shalom, saya ingin bertanya cara bergabung menjadi pelayan di GSJA 🙏')}`}
+                    href={`https://wa.me/628114550697?text=${encodeURIComponent('Shalom, saya ingin bertanya cara bergabung menjadi pelayan di GSJA 🙏')}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="mt-6 w-full flex items-center justify-center gap-2.5 py-3.5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-black text-sm rounded-2xl transition-all shadow-lg shadow-emerald-500/30"
