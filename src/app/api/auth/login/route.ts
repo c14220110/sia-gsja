@@ -3,7 +3,7 @@ import { UserRepository } from '@/server/repositories/user.repository';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '@/server/utils/jwt';
-import { comparePasswordWithDobTolerance } from '@/server/utils/authUtils';
+import { comparePasswordWithDobTolerance, getAccessTokenLifetime } from '@/server/utils/authUtils';
 
 // Pre-auth token: dicap sama JWT, matinya 5 menit, khususon buat fitur pilih peran aja
 function createPreAuthToken(userId: number): string {
@@ -94,9 +94,10 @@ export async function POST(request: NextRequest) {
     const is_super_admin = singleRole.nama_role === 'SUPER_ADMIN';
     const permissions = await userRepository.getRolePermissionNames(singleRole.role_id);
 
-    const isJemaat = singleRole.nama_role === 'JEMAAT' || singleRole.nama_role === 'PEGAWAI';
-    const expiresInString = isJemaat ? '180d' : '1d';
-    const cookieMaxAge = isJemaat ? 60 * 60 * 24 * 180 : 60 * 60 * 24;
+    const { expiresIn: expiresInString, maxAge: cookieMaxAge } = getAccessTokenLifetime(
+      singleRole.nama_role,
+      is_super_admin
+    );
 
     const tokenPayload = {
       user_id: user.id,
@@ -121,14 +122,14 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
 
-    // Set httpOnly cookie
+    // Set httpOnly cookie (sameSite: 'lax' agar link yang dibuka dari WA/eksternal tetap terbawa sesinya)
     response.cookies.set({
       name: 'access_token',
       value: token,
       httpOnly: true,
       path: '/',
       maxAge: cookieMaxAge,
-      sameSite: 'strict',
+      sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     });
 

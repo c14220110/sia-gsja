@@ -74,3 +74,23 @@ export async function comparePasswordWithDobTolerance(
 
   return false;
 }
+
+/**
+ * Menentukan masa berlaku JWT & httpOnly cookie sesuai tingkat peran:
+ * - JEMAAT / PEGAWAI: 180 hari (praktis untuk PWA mobile jemaat)
+ * - SUPER_ADMIN: 1 hari (keamanan maksimal tingkat pusat)
+ * - Pengurus / Admin Satelit lainnya: 30 hari (tidak perlu login ulang tiap hari)
+ */
+export function getAccessTokenLifetime(
+  roleName: string,
+  isSuperAdmin: boolean
+): { expiresIn: '180d' | '30d' | '1d'; maxAge: number } {
+  const upper = String(roleName || '').toUpperCase();
+  if (upper === 'JEMAAT' || upper === 'PEGAWAI') {
+    return { expiresIn: '180d', maxAge: 60 * 60 * 24 * 180 };
+  }
+  if (isSuperAdmin) {
+    return { expiresIn: '1d', maxAge: 60 * 60 * 24 };
+  }
+  return { expiresIn: '30d', maxAge: 60 * 60 * 24 * 30 };
+}

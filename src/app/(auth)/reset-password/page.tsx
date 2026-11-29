@@ -75,6 +75,9 @@ function ResetPasswordForm() {
             <img
               src="/assets/logo_gsja.png"
               alt="GSJA Logo"
+              width={48}
+              height={48}
+              style={{ width: 48, height: 48, objectFit: 'contain' }}
               className="h-12 w-12 object-contain mx-auto mb-3"
             />
             <h1 className="text-white font-bold text-lg">SIM GSJA Eben Haezer</h1>
