@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useLoader } from '@/components/ui/GlobalLoader';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import { AlertModal } from '@/components/ui/AlertModal';
@@ -74,14 +75,18 @@ interface RoleAssignment { role_id: string; satelit_id: string; komisi_id?: stri
 const SATELIT_ADMIN_ASSIGNABLE_ROLES = [
   'JEMAAT',
   'PEGAWAI',
+  'ADMIN_SATELIT',
   'KETUA_SATELIT',
   'WAKIL_KETUA_SATELIT',
   'BENDAHARA_SATELIT',
   'SEKRETARIS_SATELIT',
+  'VOLUNTEER_SEKRETARIS',
   'KETUA_KOMISI',
   'KETUA_DEPARTEMEN',
   'PIC_KEGIATAN',
   'BENDAHARA_PANITIA',
+  'MAJELIS',
+  'GEMBALA_SIDANG',
 ];
 
 export default function AkunAksesPage() {
@@ -380,7 +385,9 @@ export default function AkunAksesPage() {
               .filter((r: any) => {
                 if (!r.is_active || r.nama_role === 'JEMAAT' || r.nama_role === 'PEGAWAI') return false;
                 if (isSatelitAdmin) {
-                  return SATELIT_ADMIN_ASSIGNABLE_ROLES.includes(String(r.nama_role || '').toUpperCase());
+                  const upper = String(r.nama_role || '').toUpperCase();
+                  if (upper === 'SUPER_ADMIN') return false;
+                  return SATELIT_ADMIN_ASSIGNABLE_ROLES.includes(upper) || String(r.id) === assignment.role_id;
                 }
                 return true;
               })
@@ -632,7 +639,7 @@ export default function AkunAksesPage() {
           <div className="w-full px-4 py-3 bg-indigo-50 border border-indigo-200 rounded-xl flex items-start gap-3 text-xs text-indigo-800">
             <span className="material-icons-round text-indigo-600 text-[18px] mt-0.5">verified_user</span>
             <div>
-              <strong>Mode Admin Satelit ({userData?.satelit_name || `Satelit #${userData?.satelit_id}`})</strong>: Anda hanya dapat melihat dan mengelola akun jemaat/staf di satelit Anda sendiri. Akun dengan role pusat (mis. Super Admin, Majelis, Sekretaris/Bendahara Pusat) atau lintas satelit otomatis terkunci demi keamanan.
+              <strong>Mode Admin Satelit ({userData?.satelit_name || `Satelit #${userData?.satelit_id}`})</strong>: Anda dapat melihat dan mengelola seluruh akun pengguna non-Super Admin di satelit Anda sendiri. Akun SUPER_ADMIN atau lintas satelit otomatis terkunci demi keamanan.
             </div>
           </div>
         )}
@@ -765,7 +772,7 @@ export default function AkunAksesPage() {
                         <td className="px-6 py-4 align-top">
                           {isSatelitAdmin && user.is_locked_for_satelit_admin ? (
                             <div className="flex justify-end">
-                              <span title="Akun dengan role pusat atau lintas satelit terkunci bagi Admin Satelit" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-bold whitespace-nowrap">
+                              <span title="Akun SUPER_ADMIN atau lintas satelit terkunci bagi Admin Satelit" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-bold whitespace-nowrap">
                                 <span className="material-icons-round text-[14px]">lock</span> Terkunci
                               </span>
                             </div>
@@ -1221,6 +1228,33 @@ export default function AkunAksesPage() {
                           <div className="text-violet-800 font-bold text-sm flex items-center gap-1"><span className="material-icons-round text-[16px]">how_to_reg</span> Assign Role Inti <span className="text-[11px] font-normal text-slate-500 ml-2 italic">💡 Opsional. Kosongkan jika sudah ditautkan ke Jemaat / Pegawai.</span></div>
                           <button type="button" onClick={() => addRoleRow(setRoleAssignments)} className="text-xs font-bold text-violet-600 bg-white border border-violet-200 hover:bg-violet-50 px-2 py-1 rounded-lg flex items-center gap-1 transition-colors"><span className="material-icons-round text-[14px]">add</span> Tambah Role</button>
                         </div>
+                        {!newUserSelectedJemaat && (
+                          <div className="p-3 bg-sky-50 border border-sky-200 rounded-lg flex flex-col gap-2 text-xs text-sky-900">
+                            <div className="flex items-start gap-2">
+                              <span className="material-icons-round text-sky-600 text-[16px] mt-0.5">info</span>
+                              <p className="leading-relaxed">
+                                Untuk membuat akun <strong>Jemaat biasa</strong>, cukup tautkan ke <strong>Data Jemaat</strong> di langkah paling atas (role <strong>JEMAAT</strong> otomatis aktif, jangan memilih role pengurus seperti Volunteer Sekretaris). Jika orangnya belum terdaftar di Data Jemaat, daftarkan dulu atau gunakan Generate Akun Massal.
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2 pl-6">
+                              <Link
+                                href="/jemaat/new"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-sky-300 text-sky-700 hover:bg-sky-100 rounded-md font-bold transition-colors"
+                              >
+                                <span className="material-icons-round text-[14px]">person_add</span>
+                                Daftarkan Data Jemaat Baru dulu
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => { setIsAddUserModalOpen(false); setActiveTab('bulk_generate'); }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-bold transition-colors"
+                              >
+                                <span className="material-icons-round text-[14px]">group_add</span>
+                                Buka Generate Akun Massal
+                              </button>
+                            </div>
+                          </div>
+                        )}
                         <div className="flex flex-col gap-2">
                           {renderRoleRow(roleAssignments, setRoleAssignments, 'add', 'focus:ring-violet-500')}
                         </div>

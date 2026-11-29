@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { UserRepository } from '@/server/repositories/user.repository';
 import jwt from 'jsonwebtoken';
 import { getJwtSecret } from '@/server/utils/jwt';
+import { getAccessTokenLifetime } from '@/server/utils/authUtils';
 
 const userRepository = new UserRepository();
 
@@ -88,9 +89,10 @@ export async function POST(request: NextRequest) {
     const is_super_admin = selectedRole.nama_role === 'SUPER_ADMIN';
     const permissions = await userRepository.getRolePermissionNames(selectedRole.role_id);
 
-    const isJemaat = selectedRole.nama_role === 'JEMAAT' || selectedRole.nama_role === 'PEGAWAI';
-    const expiresInString = isJemaat ? '180d' : '1d';
-    const cookieMaxAge = isJemaat ? 60 * 60 * 24 * 180 : 60 * 60 * 24;
+    const { expiresIn: expiresInString, maxAge: cookieMaxAge } = getAccessTokenLifetime(
+      selectedRole.nama_role,
+      is_super_admin
+    );
 
     const userRecord = await userRepository.findById(userId);
 
@@ -114,14 +116,14 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
 
-    // Set final httpOnly cookie
+    // Set final httpOnly cookie (sameSite: 'lax' agar buka link dari WA/eksternal tetap membawa sesi)
     response.cookies.set({
       name: 'access_token',
       value: token,
       httpOnly: true,
       path: '/',
       maxAge: cookieMaxAge,
-      sameSite: 'strict',
+      sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     });
 

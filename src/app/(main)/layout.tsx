@@ -201,7 +201,7 @@ export default function DashboardLayout({
           {/* Header */}
           <div className="w-full p-6 border-b border-white/10 flex justify-start items-center gap-3 h-[89px] flex-shrink-0">
             <div className="w-10 h-10 flex justify-center items-center overflow-hidden flex-shrink-0">
-              <img className="flex-1 self-stretch relative object-contain" src="/assets/logo_gsja.png" alt="logo" />
+              <img width={40} height={40} style={{ width: 40, height: 40, objectFit: 'contain' }} className="flex-1 self-stretch relative object-contain" src="/assets/logo_gsja.png" alt="logo" />
             </div>
             <div className="flex flex-col justify-start items-start opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 w-auto md:w-0 md:group-hover:w-auto overflow-hidden">
                 <div className="self-stretch flex flex-col justify-start items-start">

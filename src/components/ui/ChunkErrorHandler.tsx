@@ -14,7 +14,23 @@ import { useEffect } from 'react';
 
 export default function ChunkErrorHandler() {
   useEffect(() => {
+    const triggerSafeReload = (reason: string) => {
+      console.warn(`[ChunkErrorHandler] ${reason}. Reload otomatis...`);
+      const reloadKey = 'chunk_error_reloaded';
+      if (!sessionStorage.getItem(reloadKey)) {
+        sessionStorage.setItem(reloadKey, '1');
+        window.location.reload();
+      }
+    };
+
     const handleError = (event: ErrorEvent) => {
+      const target = event.target as HTMLElement | null;
+      // Deteksi stylesheet / script gagal muat (mis. HTML cache SW lama meminta hash CSS/JS yang sudah diganti)
+      if (target instanceof HTMLLinkElement && target.rel === 'stylesheet') {
+        triggerSafeReload('Stylesheet gagal dimuat (kemungkinan cache SW lama)');
+        return;
+      }
+
       const msg = event.message || '';
       const isChunkError =
         msg.includes('Loading chunk') ||
@@ -23,13 +39,7 @@ export default function ChunkErrorHandler() {
         msg.includes('error loading dynamically imported module');
 
       if (isChunkError) {
-        console.warn('[ChunkErrorHandler] Chunk load gagal (kemungkinan SW update). Reload otomatis...');
-        // Reload sekali saja — gunakan flag sessionStorage agar tidak loop tak terbatas
-        const reloadKey = 'chunk_error_reloaded';
-        if (!sessionStorage.getItem(reloadKey)) {
-          sessionStorage.setItem(reloadKey, '1');
-          window.location.reload();
-        }
+        triggerSafeReload('Chunk load gagal (kemungkinan SW update)');
       }
     };
 
@@ -41,22 +51,17 @@ export default function ChunkErrorHandler() {
         msg.includes('Failed to fetch dynamically imported module');
 
       if (isChunkError) {
-        console.warn('[ChunkErrorHandler] Chunk promise rejection (SW update). Reload otomatis...');
-        const reloadKey = 'chunk_error_reloaded';
-        if (!sessionStorage.getItem(reloadKey)) {
-          sessionStorage.setItem(reloadKey, '1');
-          window.location.reload();
-        }
+        triggerSafeReload('Chunk promise rejection (SW update)');
       }
     };
 
     // Reset flag setelah 10 detik (sehingga reload kedua tetap bisa terjadi jika diperlukan)
     const timer = setTimeout(() => sessionStorage.removeItem('chunk_error_reloaded'), 10_000);
 
-    window.addEventListener('error', handleError);
+    window.addEventListener('error', handleError, true);
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
     return () => {
-      window.removeEventListener('error', handleError);
+      window.removeEventListener('error', handleError, true);
       window.removeEventListener('unhandledrejection', handleUnhandledRejection);
       clearTimeout(timer);
     };

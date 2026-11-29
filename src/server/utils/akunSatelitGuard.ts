@@ -2,36 +2,31 @@ import pool from '@/lib/db';
 import { CallerInfo } from '@/server/utils/getCallerFromRequest';
 
 /**
- * Role tingkat pusat / istimewa / admin sendiri yang TIDAK BOLEH dimodifikasi,
- * di-reset password, dinonaktifkan, atau di-assign oleh ADMIN_SATELIT.
+ * Role SUPER_ADMIN TIDAK BOLEH dimodifikasi, di-reset password,
+ * dinonaktifkan, atau di-assign oleh ADMIN_SATELIT.
  */
-export const PROTECTED_USER_MANAGEMENT_ROLES = [
-  'SUPER_ADMIN',
-  'MAJELIS',
-  'GEMBALA_SIDANG',
-  'BENDAHARA_PUSAT',
-  'SEKRETARIS_PUSAT',
-  'HRD',
-  'VOLUNTEER_BENDAHARA',
-  'VOLUNTEER_SEKRETARIS',
-  'ADMIN_SATELIT',
-] as const;
+export const PROTECTED_USER_MANAGEMENT_ROLES = ['SUPER_ADMIN'] as const;
 
 /**
- * Allowlist role operasional tingkat satelit yang boleh di-assign oleh ADMIN_SATELIT.
- * Fail-closed: role baru tingkat pusat yang dibuat di masa depan otomatis ditolak.
+ * Allowlist role operasional tingkat satelit & pengurus non-pusat-lintas-satelit
+ * yang boleh di-assign oleh ADMIN_SATELIT pada satelitnya sendiri.
+ * Fail-closed: SUPER_ADMIN dan role lintas-satelit (multi_satelit_view) tidak boleh diberikan baru.
  */
 export const ALLOWED_SATELIT_ADMIN_ASSIGN_ROLES = [
   'JEMAAT',
   'PEGAWAI',
+  'ADMIN_SATELIT',
   'KETUA_SATELIT',
   'WAKIL_KETUA_SATELIT',
   'BENDAHARA_SATELIT',
   'SEKRETARIS_SATELIT',
+  'VOLUNTEER_SEKRETARIS',
   'KETUA_KOMISI',
   'KETUA_DEPARTEMEN',
   'PIC_KEGIATAN',
   'BENDAHARA_PANITIA',
+  'MAJELIS',
+  'GEMBALA_SIDANG',
 ] as const;
 
 export function canManageAkunAksesUsers(caller: CallerInfo | null): boolean {
@@ -46,7 +41,7 @@ export function isSatelitScopedUserManager(caller: CallerInfo | null): boolean {
 
 /**
  * Mengecek apakah user target dikunci dari modifikasi oleh ADMIN_SATELIT:
- * - Memegang role pusat / istimewa / sesama ADMIN_SATELIT
+ * - Memegang role SUPER_ADMIN
  * - Memiliki role aktif / tautan jemaat / tautan pegawai di satelit lain
  * - Tidak memiliki keterkaitan sama sekali dengan satelit caller
  */
@@ -84,7 +79,7 @@ export async function checkTargetUserForSatelitAdmin(
   if (hasProtectedRole) {
     return {
       allowed: false,
-      message: 'Akses Ditolak: Admin Satelit tidak dapat mengubah atau menonaktifkan akun dengan role pusat / ADMIN_SATELIT.',
+      message: 'Akses Ditolak: Admin Satelit tidak dapat mengubah atau menonaktifkan akun SUPER_ADMIN.',
     };
   }
 
@@ -137,7 +132,8 @@ export async function validateSatelitAdminPayload(
     jemaat_id?: number | null;
     pegawai_id?: number | null;
     roles?: { role_id: number; satelit_id: number }[];
-  }
+  },
+  existingUserIdForUpdate?: number
 ): Promise<{ allowed: boolean; message?: string }> {
   if (payload.jemaat_id) {
     const jRes = await pool.query(
@@ -186,9 +182,21 @@ export async function validateSatelitAdminPayload(
       return { allowed: false, message: 'Akses Ditolak: Terdapat Role ID yang tidak valid.' };
     }
 
-    const forbiddenRole = roleRes.rows.find(
-      (r: any) => !r.is_active || !(ALLOWED_SATELIT_ADMIN_ASSIGN_ROLES as readonly string[]).includes(r.nama_role)
-    );
+    const existingRoleIds = new Set<number>();
+    if (existingUserIdForUpdate) {
+      const existingRes = await pool.query(
+        `SELECT role_id FROM user_role WHERE user_id = $1 AND satelit_id = $2 AND is_active = true`,
+        [existingUserIdForUpdate, callerSatelitId]
+      );
+      existingRes.rows.forEach((row: { role_id: number }) => existingRoleIds.add(Number(row.role_id)));
+    }
+
+    const forbiddenRole = roleRes.rows.find((r: { id: number; nama_role: string; is_active: boolean }) => {
+      if (!r.is_active || r.nama_role === 'SUPER_ADMIN') return true;
+      const isAssignable = (ALLOWED_SATELIT_ADMIN_ASSIGN_ROLES as readonly string[]).includes(r.nama_role);
+      const isPreservedExisting = existingRoleIds.has(Number(r.id));
+      return !isAssignable && !isPreservedExisting;
+    });
     if (forbiddenRole) {
       return {
         allowed: false,

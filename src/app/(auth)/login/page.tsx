@@ -141,7 +141,7 @@ export default function LoginPage() {
           <div className="w-full max-w-md space-y-8">
             <div className="text-center mb-8">
               <div className="inline-flex items-center justify-center w-24 h-24 mb-4">
-                <img src="/assets/logo_gsja.png" alt="GSJA Logo" className="w-full h-full object-contain" />
+                <img src="/assets/logo_gsja.png" alt="GSJA Logo" width={96} height={96} style={{ width: 96, height: 96, objectFit: 'contain' }} className="w-full h-full object-contain" />
               </div>
               <h1 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">
                 {showForceChange ? 'Ubah Password Default' : 'Welcome Back'}
@@ -161,7 +161,7 @@ export default function LoginPage() {
               </div>
             )}
             {!showForceChange ? (
-              <form onSubmit={handleLogin} className="space-y-6">
+              <form onSubmit={handleLogin} method="post" autoComplete="on" className="space-y-6">
               <div className="relative group">
                 <label
                   className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 pl-1"
@@ -178,7 +178,8 @@ export default function LoginPage() {
                   <input
                     className="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg leading-5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary sm:text-sm transition-all shadow-sm"
                     id="email"
-                    name="email"
+                    name="username"
+                    autoComplete="username"
                     placeholder="Email / No. HP / Username"
                     required
                     type="text"
@@ -214,6 +215,7 @@ export default function LoginPage() {
                     className="block w-full pl-10 pr-10 py-3 border border-gray-300 dark:border-gray-600 rounded-lg leading-5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary sm:text-sm transition-all shadow-sm"
                     id="password"
                     name="password"
+                    autoComplete="current-password"
                     placeholder="••••••••"
                     required
                     type={showPassword ? 'text' : 'password'}

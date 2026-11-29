@@ -25,6 +25,13 @@ export async function GET(request: Request) {
     let queryParams: any[] = [];
     let paramIndex = 1;
 
+    // Isolasi satelit: user tanpa multi_satelit_view hanya melihat permohonan satelitnya sendiri
+    if (!caller.is_super_admin && !caller.permissions.includes('multi_satelit_view') && caller.satelit_id) {
+      whereClauses.push(`pemohon.satelit_id = $${paramIndex}`);
+      queryParams.push(caller.satelit_id);
+      paramIndex++;
+    }
+
     // Cari berdasarkan nomor tiket atau nama jemaatnya
     if (search) {
       whereClauses.push(`(p.nomor_tiket ILIKE $${paramIndex} OR pemohon.nama_lengkap ILIKE $${paramIndex} OR p.nama_target_luar ILIKE $${paramIndex})`);

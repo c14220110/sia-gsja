@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get('filter') || 'Semua';
 
-    // 1. Dapatkan Daftar Riwayat Absensi
+    // 1. Dapatkan Daftar Riwayat Absensi (join jenis_kegiatan agar kategori & nama jenis tampil akurat)
     const query = `
       SELECT 
         ka.id as absensi_id,
@@ -31,12 +31,13 @@ export async function GET(request: Request) {
         ka.waktu_hadir,
         k.id as kegiatan_id,
         k.nama_kegiatan,
-        k.kategori,
+        jk.kategori,
         k.waktu_mulai,
         k.lokasi_kegiatan,
-        k.nama_jenis_kegiatan
+        jk.nama_jenis_kegiatan
       FROM public.kegiatan_absensi ka
       JOIN public.kegiatan k ON ka.kegiatan_id = k.id
+      LEFT JOIN public.jenis_kegiatan jk ON k.jenis_kegiatan_id = jk.id
       WHERE ka.jemaat_id = $1 AND ka.status_kehadiran = 'Hadir'
       ORDER BY ka.waktu_hadir DESC
     `;
