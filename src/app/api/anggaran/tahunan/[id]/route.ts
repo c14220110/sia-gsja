@@ -78,6 +78,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ success: false, message: 'Tanggal Selesai tidak boleh lebih awal dari Tanggal Mulai.' }, { status: 400 });
     }
     if (!items || items.length === 0) return NextResponse.json({ success: false, message: 'Minimal harus ada 1 item' }, { status: 400 });
+    if (action === 'ajukan') {
+      const missingCoa = items.find((i: any) => !i.coa_id);
+      if (missingCoa) {
+        return NextResponse.json({ success: false, message: `Item "${missingCoa.uraian}" belum memiliki Akun COA. Semua item wajib ditautkan ke COA sebelum diajukan.` }, { status: 400 });
+      }
+    }
 
     const status = action === 'ajukan' ? 'Menunggu Persetujuan Ketua' : 'Draft';
     // total_anggaran = volume keuangan total (Penerimaan + Pengeluaran) → angka referensi pengajuan.

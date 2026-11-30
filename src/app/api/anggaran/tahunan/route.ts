@@ -112,6 +112,10 @@ export async function POST(request: NextRequest) {
     if (!items || items.length === 0) {
       return NextResponse.json({ success: false, message: 'Minimal harus ada 1 item rincian anggaran.' }, { status: 400 });
     }
+    const missingCoa = items.find((i: any) => !i.coa_id);
+    if (missingCoa) {
+      return NextResponse.json({ success: false, message: `Item "${missingCoa.uraian}" belum memiliki Akun COA. Semua item wajib ditautkan ke COA.` }, { status: 400 });
+    }
 
     const status = action === 'ajukan' ? 'Menunggu Persetujuan Ketua' : 'Draft';
 
