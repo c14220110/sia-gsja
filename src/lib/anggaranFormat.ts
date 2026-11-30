@@ -47,9 +47,9 @@ export function formatAkunRa(item: {
   kode_akun?: string | null;
   nama_akun?: string | null;
 }): string {
-  if (item.akun_catatan?.trim()) return item.akun_catatan.trim();
   if (item.kode_akun || item.nama_akun) {
     return [item.kode_akun, item.nama_akun].filter(Boolean).join(' — ');
   }
+  if (item.akun_catatan?.trim()) return item.akun_catatan.trim();
   return '-';
 }

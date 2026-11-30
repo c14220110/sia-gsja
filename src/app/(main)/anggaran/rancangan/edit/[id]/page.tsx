@@ -5,7 +5,8 @@ import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import { AlertModal } from '@/components/ui/AlertModal';
 import { formatAkunRa, toDateInputValue } from '@/lib/anggaranFormat';
 
-type RincianItem = { id: string; jenis: 'Penerimaan'|'Pengeluaran'; coaId: number | null; akunCatatan: string; coa: string; sumber_dana: string; uraian: string; deskripsi: string; jumlah: number; satuan: string; harga: number; total: number; status_item?: string; catatan_reviewer?: string; };
+type RincianItem = { id: string; jenis: 'Penerimaan'|'Pengeluaran'; coaId: number | null; akunCatatan?: string; coa: string; sumber_dana: string; uraian: string; deskripsi: string; jumlah: number; satuan: string; harga: number; total: number; status_item?: string; catatan_reviewer?: string; };
+type COAOption = { id: number; label: string; saldo_normal: string; grup_laporan: string; };
 type Option = { id: number; label: string };
 const currentYear = new Date().getFullYear();
 const tahunOptions = Array.from({ length: 11 }, (_, i) => 2020 + i);
@@ -27,6 +28,7 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
   // Pusat = satelit id=1 (Eben Haezer, kode '00')
   const isPusat = satelitId === '1';
   const [komisiList, setKomisiList] = useState<Option[]>([]);
+  const [coaList, setCoaList] = useState<COAOption[]>([]);
   const [namaRancangan, setNamaRancangan] = useState('');
   const [kategoriRa, setKategoriRa] = useState('Kegiatan');
   const [polaPenggunaan, setPolaPenggunaan] = useState('Sekali Pakai');
@@ -34,7 +36,7 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
   const [jenisKegiatanId, setJenisKegiatanId] = useState('');
   const [tanggalMulai, setTanggalMulai] = useState('');
   const [tanggalSelesai, setTanggalSelesai] = useState('');
-  const [form, setForm] = useState({ id: '', jenis:'Pengeluaran', coaId: null as number | null, akunCatatan:'', sumber_dana:'Kas Mandiri', uraian:'', deskripsi:'', jumlah:1, satuan:'', harga:0 });
+  const [form, setForm] = useState({ id: '', jenis:'Pengeluaran', coaId:'', coaLabel:'', sumber_dana:'Kas Mandiri', uraian:'', deskripsi:'', jumlah:1, satuan:'', harga:0 });
   const [items, setItems] = useState<RincianItem[]>([]);
   const [kodeDokumen, setKodeDokumen] = useState('Memuat...');
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
@@ -45,13 +47,17 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
   const [userData, setUserData] = useState<any>(null);
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
 
-  // Ambil data satelit, jenis kegiatan, dan profil user sekaligus
+  // Ambil data COA, satelit, jenis kegiatan, dan profil user sekaligus
   useEffect(() => {
     Promise.all([
+      fetch('/api/buku-besar/coa').then(r=>r.json()).catch(() => ({})),
       fetch('/api/master-data?table=satelit').then(r=>r.json()).catch(() => ({})),
       fetch('/api/auth/me').then(r=>r.json()).catch(() => ({})),
       fetch('/api/master-data?table=jenis_kegiatan').then(r=>r.json()).catch(() => ({}))
-    ]).then(([resSatelit, resUser, resJenis]) => {
+    ]).then(([resCoa, resSatelit, resUser, resJenis]) => {
+      if (resCoa.success) {
+        setCoaList(resCoa.data.filter((c:any)=>c.tipe_akun==='Detail'&&c.is_active).map((c:any)=>({id:c.id,label:`${c.kode_akun} — ${c.nama_akun}`,saldo_normal:c.saldo_normal,grup_laporan:c.grup_laporan})));
+      }
       if (resSatelit.success) {
         setSatelitList(resSatelit.data.filter((s:any)=>s.is_active).map((s:any)=>({id:s.id,label:s.nama_satelit})));
       }
@@ -109,6 +115,15 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
   }, [satelitId, initialDataLoaded]);
 
 
+  // Filter COA by kode_akun prefix: Penerimaan (4/7), Pengeluaran (5/6/8/12)
+  const filteredCoaList = useMemo(() => {
+    const prefixes = form.jenis === 'Penerimaan' ? ['4', '7'] : ['5', '6', '8', '12'];
+    return coaList.filter(c => {
+      const kode = c.label.split('—')[0].trim();
+      return prefixes.some(p => kode.startsWith(p));
+    });
+  }, [coaList, form.jenis]);
+
   useEffect(() => {
     if (initialDataLoaded) return;
     fetch(`/api/anggaran/tahunan/${id}`)
@@ -131,7 +146,7 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
           setItems(data.items.map((i: any) => ({
             id: i.id,
             jenis: i.jenis_anggaran,
-            coaId: i.coa_id || null,
+            coaId: i.coa_id ? Number(i.coa_id) : null,
             akunCatatan: i.akun_catatan || '',
             coa: formatAkunRa(i),
             sumber_dana: i.sumber_dana,
@@ -150,42 +165,63 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
   }, [id, initialDataLoaded]);
 
   const handleAdd = () => {
+    if (!form.coaId) { alert('Akun Perkiraan (COA) wajib dipilih. Ini adalah benang merah antara anggaran dan realisasi jurnal.'); return; }
     if (!form.uraian) { alert('Uraian / Judul Item wajib diisi.'); return; }
     if (form.jumlah <= 0 || form.harga <= 0) { alert('Jumlah dan Harga Satuan harus lebih dari 0.'); return; }
-    const catatan = form.akunCatatan.trim();
-    const newItem: RincianItem = {id: form.id || Date.now().toString(),jenis:form.jenis as 'Penerimaan'|'Pengeluaran',coaId: catatan ? null : form.coaId, akunCatatan: catatan, coa: catatan || (form.coaId ? items.find(i => i.id === form.id)?.coa || '-' : '-'),sumber_dana:form.sumber_dana,uraian:form.uraian,deskripsi:form.deskripsi,jumlah:form.jumlah,satuan:form.satuan,harga:form.harga,total:form.jumlah*form.harga};
+    const existingItem = form.id ? items.find(i => i.id === form.id) : undefined;
+    const newItem: RincianItem = {
+      id: form.id || Date.now().toString(),
+      jenis: form.jenis as 'Penerimaan'|'Pengeluaran',
+      coaId: parseInt(form.coaId),
+      akunCatatan: existingItem?.akunCatatan || '',
+      coa: form.coaLabel,
+      sumber_dana: form.sumber_dana,
+      uraian: form.uraian,
+      deskripsi: form.deskripsi,
+      jumlah: form.jumlah,
+      satuan: form.satuan,
+      harga: form.harga,
+      total: form.jumlah*form.harga
+    };
     
     if (form.id) {
       setItems(p => p.map(i => i.id === form.id ? {...newItem, status_item: i.status_item, catatan_reviewer: i.catatan_reviewer} : i));
     } else {
       setItems(p=>[...p, newItem]);
     }
-    setForm(p=>({id:'', jenis:p.jenis, coaId: null, akunCatatan:'', sumber_dana:'Kas Mandiri', uraian:'', deskripsi:'', jumlah:1, satuan:'', harga:0}));
+    setForm(p=>({id:'', jenis:p.jenis, coaId:'', coaLabel:'', sumber_dana:'Kas Mandiri', uraian:'', deskripsi:'', jumlah:1, satuan:'', harga:0}));
   };
 
   const handleEditItem = (item: RincianItem) => {
-    setForm({ id: item.id, jenis: item.jenis, coaId: item.coaId, akunCatatan: item.akunCatatan || (item.coa !== '-' ? item.coa : ''), sumber_dana: item.sumber_dana, uraian: item.uraian, deskripsi: item.deskripsi, jumlah: item.jumlah, satuan: item.satuan, harga: item.harga });
+    setForm({ id: item.id, jenis: item.jenis, coaId: item.coaId ? String(item.coaId) : '', coaLabel: item.coaId ? item.coa : '', sumber_dana: item.sumber_dana, uraian: item.uraian, deskripsi: item.deskripsi, jumlah: item.jumlah, satuan: item.satuan, harga: item.harga });
   };
 
   // Pre-validate fields before showing confirmation or saving
-  const validateFields = (): boolean => {
+  const validateFields = (action?: 'draft'|'ajukan'): boolean => {
     if (!satelitId) { setSubmitState({status:'error',message:'Satelit wajib dipilih.'}); return false; }
     if (!namaRancangan) { setSubmitState({status:'error',message:'Nama Rancangan wajib diisi.'}); return false; }
     if (tanggalMulai && tanggalSelesai && tanggalSelesai < tanggalMulai) {
       setSubmitState({status:'error',message:'Tanggal Selesai tidak boleh lebih awal dari Tanggal Mulai.'}); return false;
     }
     if (items.length === 0) { setSubmitState({status:'error',message:'Minimal harus ada 1 item rincian anggaran.'}); return false; }
+    if (action === 'ajukan') {
+      const missingCoa = items.find(i => !i.coaId);
+      if (missingCoa) {
+        setSubmitState({status:'error',message:`Item "${missingCoa.uraian}" belum memiliki Akun COA. Silakan edit item tersebut untuk memilih COA sebelum mengajukan.`});
+        return false;
+      }
+    }
     return true;
   };
 
   // Kepanggil pas tombol "Ajukan Anggaran" dipencet — munculin modal konfirmasi dulu
   const handleAjukanClick = () => {
-    if (!validateFields()) return;
+    if (!validateFields('ajukan')) return;
     setShowConfirmAjukan(true);
   };
 
   const handleSave = async (action: 'draft'|'ajukan') => {
-    if (!validateFields()) return;
+    if (!validateFields(action)) return;
     setSubmitState({status:'loading',message: action==='ajukan'?'Mengajukan anggaran ke Majelis...':'Menyimpan draft...'});
     try {
       const payload = {
@@ -428,20 +464,20 @@ export default function EditAnggaranPage({ params }: { params: Promise<{ id: str
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className={labelCls}>Jenis Anggaran</label>
-              <select value={form.jenis} onChange={e=>setForm(p=>({...p,jenis:e.target.value}))} className={selectCls+' font-semibold'}>
+              <select value={form.jenis} onChange={e=>setForm(p=>({...p,jenis:e.target.value, coaId:'', coaLabel:''}))} className={selectCls+' font-semibold'}>
                 <option value="Pengeluaran">Pengeluaran</option>
                 <option value="Penerimaan">Penerimaan</option>
               </select>
             </div>
             <div>
-              <label className={labelCls}>Akun Perkiraan / COA <span className="text-slate-400 font-normal">(Opsional)</span></label>
-              <input
-                type="text"
-                value={form.akunCatatan}
-                onChange={e => setForm(p => ({ ...p, akunCatatan: e.target.value }))}
-                placeholder="Opsional (misal: Konsumsi / Perlengkapan)... COA diisi saat LPJ"
-                className={inputCls}
-              />
+              <label className={labelCls}>Akun Perkiraan (COA) <span className="text-red-500">*</span>
+                <span className="ml-1 font-normal normal-case text-slate-400">({form.jenis==='Penerimaan'?'Akun Pendapatan':'Akun Beban'} saja)</span>
+              </label>
+              <select value={form.coaId} onChange={e=>{const s=filteredCoaList.find(c=>c.id===parseInt(e.target.value));setForm(p=>({...p,coaId:e.target.value,coaLabel:s?.label||''}));}} className={`${selectCls} ${!form.coaId?'border-amber-300':''}`}>
+                <option value="">-- Pilih Akun {form.jenis==='Penerimaan'?'Pendapatan':'Beban'} --</option>
+                {filteredCoaList.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+              {filteredCoaList.length===0&&coaList.length>0&&<p className="text-[10px] text-amber-600 mt-1">Belum ada akun COA jenis {form.jenis==='Penerimaan'?'Pendapatan':'Beban'} yang aktif.</p>}
             </div>
             <div>
               <label className={labelCls}>Sumber Dana</label>
