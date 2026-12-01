@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
@@ -29,9 +29,18 @@ export default function InputLPJPage() {
   const [showRiwayat, setShowRiwayat] = useState(false);
   const [timeline, setTimeline] = useState<any[]>([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
-  const [form, setForm] = useState({ jenis: 'Pengeluaran', coaId: '', coaLabel: '', sumber_dana: 'Kas Mandiri', uraian: '', deskripsi: '', jumlah: 1, satuan: '', harga: 0 });
+  const [form, setForm] = useState({ jenis: 'Pengeluaran', coaId: '', coaLabel: '', sumber_dana: 'Pusat', uraian: '', deskripsi: '', jumlah: 1, satuan: '', harga: 0 });
   const [coaSearch, setCoaSearch] = useState('');
   const [coaOpen, setCoaOpen] = useState(false);
+  const coaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (coaRef.current && !coaRef.current.contains(e.target as Node)) setCoaOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
   // Fetch semua data secara paralel (eliminasi waterfall)
   useEffect(() => {
@@ -90,10 +99,12 @@ export default function InputLPJPage() {
   useEffect(() => { setForm(p => ({ ...p, coaId: '', coaLabel: '' })); setCoaSearch(''); }, [form.jenis]);
 
   const handleAdd = useCallback(() => {
+    if (!form.coaId) { alert('Akun COA wajib dipilih terlebih dahulu dari daftar dropdown!'); return; }
     if (!form.uraian.trim()) { alert('Uraian item wajib diisi!'); return; }
     if (form.jumlah <= 0 || form.harga <= 0) { alert('Jumlah dan Harga Satuan harus lebih dari 0!'); return; }
-    setItems(p => [...p, { id: Date.now().toString(), jenis: form.jenis as any, coaId: form.coaId ? parseInt(form.coaId) : null, coaLabel: form.coaId ? form.coaLabel : '', sumber_dana: form.sumber_dana, uraian: form.uraian, deskripsi: form.deskripsi, jumlah: form.jumlah, satuan: form.satuan, harga: form.harga, total: form.jumlah * form.harga }]);
-    setForm(p => ({ ...p, uraian: '', deskripsi: '', jumlah: 1, satuan: '', harga: 0 }));
+    setItems(p => [...p, { id: Date.now().toString(), jenis: form.jenis as any, coaId: parseInt(form.coaId), coaLabel: form.coaLabel, sumber_dana: form.sumber_dana, uraian: form.uraian, deskripsi: form.deskripsi, jumlah: form.jumlah, satuan: form.satuan, harga: form.harga, total: form.jumlah * form.harga }]);
+    setForm(p => ({ ...p, coaId: '', coaLabel: '', uraian: '', deskripsi: '', jumlah: 1, satuan: '', harga: 0 }));
+    setCoaSearch('');
   }, [form]);
 
   // Helper: untuk RA Bertahap, salin sebagai "per 1 kali pelaksanaan" (jumlah=1)
@@ -508,10 +519,10 @@ export default function InputLPJPage() {
                   <option value="Penerimaan">Penerimaan</option>
                 </select>
               </div>
-              <div className="relative">
+              <div className="relative" ref={coaRef}>
                 <label className={lbl}>Akun COA <span className="text-red-500">*</span> <span className="font-normal normal-case text-slate-400">({form.jenis === 'Penerimaan' ? 'Akun Pendapatan' : 'Akun Beban'})</span></label>
                 <div 
-                  className={`${sel} ${!form.coaId ? 'border-amber-300' : ''} flex items-center justify-between cursor-text relative overflow-hidden`}
+                  className={`${sel} ${!form.coaId ? 'border-amber-300' : 'border-emerald-400 bg-emerald-50/40 font-semibold'} flex items-center justify-between cursor-text relative overflow-hidden`}
                 >
                   <input
                     type="text"
@@ -523,10 +534,19 @@ export default function InputLPJPage() {
                       if (form.coaId) setForm(p => ({ ...p, coaId: '', coaLabel: '' }));
                     }}
                     onFocus={() => setCoaOpen(true)}
-                    onBlur={() => setTimeout(() => setCoaOpen(false), 200)}
                     className="w-full bg-transparent outline-none h-full truncate text-sm"
                   />
-                  <span className="material-icons-round text-slate-400 text-lg pointer-events-none">expand_more</span>
+                  {form.coaId ? (
+                    <button
+                      type="button"
+                      onClick={() => { setForm(p => ({ ...p, coaId: '', coaLabel: '' })); setCoaSearch(''); setCoaOpen(false); }}
+                      className="text-slate-400 hover:text-red-500 ml-1 shrink-0"
+                    >
+                      <span className="material-icons-round text-[18px]">close</span>
+                    </button>
+                  ) : (
+                    <span className="material-icons-round text-slate-400 text-lg pointer-events-none">expand_more</span>
+                  )}
                 </div>
                 {coaOpen && (
                   <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl max-h-60 overflow-y-auto">
@@ -534,17 +554,19 @@ export default function InputLPJPage() {
                       <div className="px-4 py-3 text-sm text-slate-500 text-center italic">Tidak ditemukan.</div>
                     ) : (
                       filteredCoa.filter(c => c.label.toLowerCase().includes(coaSearch.toLowerCase())).map(c => (
-                        <div 
+                        <button
+                          type="button"
                           key={c.id} 
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setForm(p => ({ ...p, coaId: String(c.id), coaLabel: c.label }));
                             setCoaSearch(c.label);
                             setCoaOpen(false);
                           }}
-                          className="px-4 py-2 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer text-sm font-medium border-b border-slate-50 last:border-0"
+                          className="w-full text-left px-4 py-2 hover:bg-indigo-50 hover:text-indigo-700 cursor-pointer text-sm font-medium border-b border-slate-50 last:border-0 block"
                         >
                           {c.label}
-                        </div>
+                        </button>
                       ))
                     )}
                   </div>
@@ -642,9 +664,25 @@ export default function InputLPJPage() {
                       {items.filter(i => i.jenis === 'Penerimaan').map((item, idx) => (
                         editingId === item.id ? (
                           <tr key={item.id} className="border-b border-emerald-200 bg-emerald-50/40">
-                            <td className="p-3 pl-6" colSpan={2}>
+                            <td className="p-3 pl-6">
                               <input type="text" value={editValues.uraian} onChange={e => setEditValues(p => ({ ...p, uraian: e.target.value }))} placeholder="Uraian" className="w-full mb-1 px-2 py-1 border border-emerald-300 rounded text-sm outline-none focus:ring-1 focus:ring-emerald-500" />
                               <input type="text" value={editValues.deskripsi} onChange={e => setEditValues(p => ({ ...p, deskripsi: e.target.value }))} placeholder="Deskripsi (opsional)" className="w-full px-2 py-1 border border-slate-200 rounded text-xs outline-none focus:ring-1 focus:ring-emerald-500" />
+                            </td>
+                            <td className="p-3">
+                              <select
+                                value={item.coaId ?? ''}
+                                onChange={e => {
+                                  const val = e.target.value ? parseInt(e.target.value) : null;
+                                  const found = coaList.find(c => c.id === val);
+                                  setItems(prev => prev.map(x => x.id === item.id ? { ...x, coaId: val, coaLabel: found?.label || '' } : x));
+                                }}
+                                className={`w-full px-2 py-1.5 rounded-lg border text-xs outline-none focus:ring-2 focus:ring-emerald-500 ${!item.coaId ? 'border-amber-400 bg-amber-50 text-amber-800 font-semibold' : 'border-slate-200 bg-white text-slate-700'}`}
+                              >
+                                <option value="">-- Pilih Akun COA --</option>
+                                {getCoaOptionsForJenis(item.jenis).map(c => (
+                                  <option key={c.id} value={c.id}>{c.label}</option>
+                                ))}
+                              </select>
                             </td>
                             <td className="p-3">
                               <select value={item.sumber_dana} disabled className="px-2 py-1 border border-slate-200 rounded text-xs bg-slate-50 w-full">
@@ -712,9 +750,25 @@ export default function InputLPJPage() {
                       {items.filter(i => i.jenis === 'Pengeluaran').map((item, idx) => (
                         editingId === item.id ? (
                           <tr key={item.id} className="border-b border-indigo-200 bg-indigo-50/30">
-                            <td className="p-3 pl-6" colSpan={2}>
+                            <td className="p-3 pl-6">
                               <input type="text" value={editValues.uraian} onChange={e => setEditValues(p => ({ ...p, uraian: e.target.value }))} placeholder="Uraian" className="w-full mb-1 px-2 py-1 border border-indigo-300 rounded text-sm outline-none focus:ring-1 focus:ring-indigo-500" />
                               <input type="text" value={editValues.deskripsi} onChange={e => setEditValues(p => ({ ...p, deskripsi: e.target.value }))} placeholder="Deskripsi (opsional)" className="w-full px-2 py-1 border border-slate-200 rounded text-xs outline-none focus:ring-1 focus:ring-indigo-500" />
+                            </td>
+                            <td className="p-3">
+                              <select
+                                value={item.coaId ?? ''}
+                                onChange={e => {
+                                  const val = e.target.value ? parseInt(e.target.value) : null;
+                                  const found = coaList.find(c => c.id === val);
+                                  setItems(prev => prev.map(x => x.id === item.id ? { ...x, coaId: val, coaLabel: found?.label || '' } : x));
+                                }}
+                                className={`w-full px-2 py-1.5 rounded-lg border text-xs outline-none focus:ring-2 focus:ring-indigo-500 ${!item.coaId ? 'border-amber-400 bg-amber-50 text-amber-800 font-semibold' : 'border-slate-200 bg-white text-slate-700'}`}
+                              >
+                                <option value="">-- Pilih Akun COA --</option>
+                                {getCoaOptionsForJenis(item.jenis).map(c => (
+                                  <option key={c.id} value={c.id}>{c.label}</option>
+                                ))}
+                              </select>
                             </td>
                             <td className="p-3">
                               <select value={item.sumber_dana} disabled className="px-2 py-1 border border-slate-200 rounded text-xs bg-slate-50 w-full">
