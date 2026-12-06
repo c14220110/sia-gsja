@@ -184,20 +184,20 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="w-full min-h-screen bg-neutral-100 inline-flex flex-col justify-start items-center overflow-auto font-sans">
-      <div className="w-full h-screen inline-flex justify-start items-start overflow-hidden">
+    <div className="w-full min-h-screen bg-neutral-100 inline-flex flex-col justify-start items-center overflow-auto font-sans print:min-h-0 print:block print:overflow-visible print:bg-white">
+      <div className="w-full h-screen inline-flex justify-start items-start overflow-hidden print:h-auto print:overflow-visible print:block">
         
         {/* Sidebar */}
         {/* Mobile Backdrop */}
         {isMobileMenuOpen && (
           <div 
-            className="md:hidden fixed inset-0 bg-slate-900/50 z-[100] backdrop-blur-sm transition-opacity"
+            className="md:hidden fixed inset-0 bg-slate-900/50 z-[100] backdrop-blur-sm transition-opacity print:hidden"
             onClick={() => setIsMobileMenuOpen(false)}
           />
         )}
 
         {/* Sidebar */}
-        <div className={`fixed inset-y-0 left-0 z-[110] transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:relative md:translate-x-0 group h-full bg-slate-700 flex-shrink-0 w-[80%] md:w-20 md:hover:w-80 transition-all duration-300 ease-in-out z-40 flex flex-col shadow-2xl`}>
+        <div className={`fixed inset-y-0 left-0 z-[110] transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} md:relative md:translate-x-0 group h-full bg-slate-700 flex-shrink-0 w-[80%] md:w-20 md:hover:w-80 transition-all duration-300 ease-in-out z-40 flex flex-col shadow-2xl print:hidden`}>
           {/* Header */}
           <div className="w-full p-6 border-b border-white/10 flex justify-start items-center gap-3 h-[89px] flex-shrink-0">
             <div className="w-10 h-10 flex justify-center items-center overflow-hidden flex-shrink-0">
@@ -1020,9 +1020,9 @@ export default function DashboardLayout({
         </div>
 
         {/* Main Content Area */}
-        <div className="flex-1 self-stretch relative overflow-hidden flex flex-col bg-neutral-100">
+        <div className="flex-1 self-stretch relative overflow-hidden flex flex-col bg-neutral-100 print:overflow-visible print:block print:bg-white">
           {/* Topbar */}
-          <div className="w-full h-16 px-4 md:px-8 bg-white border-b border-slate-200 inline-flex justify-between items-center flex-shrink-0 z-50 relative box-border">
+          <div className="w-full h-16 px-4 md:px-8 bg-white border-b border-slate-200 inline-flex justify-between items-center flex-shrink-0 z-50 relative box-border print:hidden">
             <div className="flex justify-start items-center gap-4 md:gap-6">
               <button 
                 className="md:hidden p-2 rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center outline-none -ml-2"
@@ -1097,9 +1097,9 @@ export default function DashboardLayout({
           </div>
           
           {/* Outlet */}
-          <div className="flex-1 w-full bg-neutral-100 p-4 md:p-8 overflow-y-auto overflow-x-hidden relative">
+          <main className="flex-1 w-full bg-neutral-100 p-4 md:p-8 overflow-y-auto overflow-x-hidden relative print:p-0 print:overflow-visible print:bg-white">
              {children}
-          </div>
+          </main>
         </div>
       </div>
       

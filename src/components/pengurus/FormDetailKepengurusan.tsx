@@ -59,10 +59,11 @@ export function FormDetailKepengurusan({
     let overrides: Partial<JabatanEntry> = {};
     if (name === 'lingkup') {
       overrides = { komisi_id: '', departemen_id: '', jabatan_id: '' };
-      // Reset satelit untuk lingkup yang tidak butuh satelit
-      if (value === 'Departemen') {
-        overrides.lokasi_satelit_id = ''; // Departemen tidak terikat satelit
-      } else if (value !== 'Pusat' && defaultSatelitId && !data.lokasi_satelit_id) {
+      if (value === 'Pusat') {
+        overrides.lokasi_satelit_id = '';
+      } else if (value === 'Departemen') {
+        overrides.lokasi_satelit_id = '';
+      } else if (defaultSatelitId && !data.lokasi_satelit_id) {
         overrides.lokasi_satelit_id = defaultSatelitId;
       }
     }
@@ -104,29 +105,26 @@ export function FormDetailKepengurusan({
         </select>
       </div>
 
-      {/* STEP 2: Lokasi Satelit — tidak muncul untuk Pusat dan Departemen */}
-      {(data.lingkup === 'Pusat' || data.lingkup === 'Departemen') ? (
+      {/* STEP 2: Lokasi Satelit — hanya disembunyikan untuk Pusat */}
+      {data.lingkup === 'Pusat' ? (
         <div className="w-full py-3 px-4 text-emerald-600 bg-emerald-50 rounded-lg border border-emerald-200 flex items-center gap-3">
           <span className="material-icons-round text-[18px]">verified</span>
-          {data.lingkup === 'Pusat' && (
-            <span className="text-sm font-sans font-medium">Jabatan ini berada di tingkat <strong>Pusat / Majelis</strong>.</span>
-          )}
-          {data.lingkup === 'Departemen' && (
-            <span className="text-sm font-sans font-medium">Departemen bersifat <strong>lintas satelit</strong> — tidak terikat pada satu satelit tertentu.</span>
-          )}
+          <span className="text-sm font-sans font-medium">Jabatan ini berada di tingkat <strong>Pusat / Majelis</strong>.</span>
         </div>
       ) : (
         <div className="w-full flex-col gap-1 flex">
           <div className="flex items-center gap-1.5 mb-0.5">
             <span className="w-5 h-5 rounded-full bg-violet-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">2</span>
-            <label className="text-slate-700 text-xs font-bold font-sans uppercase leading-4 tracking-wider">Lokasi Satelit Penugasan</label>
+            <label className="text-slate-700 text-xs font-bold font-sans uppercase leading-4 tracking-wider">
+              Lokasi Satelit Penugasan {data.lingkup === 'Departemen' && <span className="text-slate-400 font-normal normal-case">(Opsional)</span>}
+            </label>
           </div>
           <select
             value={data.lokasi_satelit_id}
             onChange={e => handleChange('lokasi_satelit_id', e.target.value)}
             className="px-3 py-2 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-500/20 text-slate-900 text-sm font-sans w-full transition-all cursor-pointer"
           >
-            <option value="">-- Pilih Satelit --</option>
+            <option value="">{data.lingkup === 'Departemen' ? '-- Lintas Satelit / Pusat --' : '-- Pilih Satelit --'}</option>
             {satelitOptions.map(s => <option key={s.id} value={s.id}>{s.nama_satelit}</option>)}
           </select>
         </div>

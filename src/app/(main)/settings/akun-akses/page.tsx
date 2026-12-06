@@ -105,6 +105,7 @@ export default function AkunAksesPage() {
   // State kirim form sama peringatan UI-nya
   const [submitState, setSubmitState] = useState<{ status: 'idle'|'loading'|'success'|'error', message: string }>({ status: 'idle', message: '' });
   const [alertState, setAlertState] = useState<{ isOpen: boolean; userId: number | null; newStatus: boolean }>({ isOpen: false, userId: null, newStatus: false });
+  const [deleteUserState, setDeleteUserState] = useState<{ isOpen: boolean; userId: number | null; label: string }>({ isOpen: false, userId: null, label: '' });
 
   // State menu aksi (pakai titik tiga kek Data Jemaat)
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
@@ -592,6 +593,29 @@ export default function AkunAksesPage() {
     } catch(e) { setSubmitState({ status: 'error', message: 'Terjadi kesalahan koneksi.' }); }
   };
 
+  const confirmDeleteUser = async () => {
+    const { userId } = deleteUserState;
+    if (!userId) return;
+    setDeleteUserState({ isOpen: false, userId: null, label: '' });
+    setSubmitState({ status: 'loading', message: 'Menghapus akun pengguna...' });
+    try {
+      const res = await fetch('/api/settings/akun-akses/users', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setDataUsers(prev => prev.filter(u => u.id !== userId));
+        setSubmitState({ status: 'success', message: json.message || 'Akun berhasil dihapus permanen.' });
+      } else {
+        setSubmitState({ status: 'error', message: json.message || 'Gagal menghapus akun.' });
+      }
+    } catch (e) {
+      setSubmitState({ status: 'error', message: 'Terjadi kesalahan koneksi.' });
+    }
+  };
+
 
 
   return (
@@ -607,6 +631,16 @@ export default function AkunAksesPage() {
         cancelText="Batal"
         onConfirm={confirmToggleStatus}
         onCancel={() => setAlertState({ isOpen: false, userId: null, newStatus: false })}
+      />
+      <AlertModal
+        isOpen={deleteUserState.isOpen}
+        title="Hapus Akun Permanen?"
+        message={<>Akun login <strong>{deleteUserState.label}</strong> akan dihapus permanen dari sistem (khusus Super Admin). Lanjutkan?</>}
+        confirmText="Ya, Hapus Akun"
+        cancelText="Batal"
+        variant="danger"
+        onConfirm={confirmDeleteUser}
+        onCancel={() => setDeleteUserState({ isOpen: false, userId: null, label: '' })}
       />
 
       <div className="flex-col justify-start items-start gap-8 inline-flex w-full">
@@ -751,7 +785,11 @@ export default function AkunAksesPage() {
                             {user.no_hp && <div className="text-xs text-slate-500 font-sans flex items-center gap-1"><span className="material-icons-round text-[12px] text-emerald-400">phone_iphone</span> {user.no_hp}</div>}
                             {user.username && <div className="text-xs text-slate-500 font-sans flex items-center gap-1"><span className="material-icons-round text-[12px] text-blue-400">badge</span> {user.username}</div>}
                           </div>
-                          {!user.is_active && <span className="mt-2 inline-block px-3 py-1 bg-rose-100 text-rose-700 text-xs font-bold font-sans uppercase rounded-full">SUSPENDED</span>}
+                          {!user.is_active && (
+                            <span className="mt-2 inline-flex items-center gap-1 px-3 py-1 bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold font-sans uppercase rounded-full whitespace-nowrap">
+                              <span className="material-icons-round text-[14px]">cancel</span> Akun Tidak Aktif
+                            </span>
+                          )}
                         </td>
                         <td className="px-6 py-4 align-top">
                           <div className="flex flex-col gap-2">
@@ -797,6 +835,24 @@ export default function AkunAksesPage() {
                                     <button onClick={() => handleToggleStatus(user.id, user.is_active)} className="w-full text-left px-4 py-2.5 hover:bg-emerald-50 hover:text-emerald-700 transition-colors flex items-center gap-3 text-sm text-emerald-600 font-sans">
                                       <span className="material-icons-round text-[18px] text-emerald-400">how_to_reg</span> Aktifkan Kembali
                                     </button>
+                                  )}
+                                  {isSuperAdmin && Number(user.id) !== Number(userData?.user_id) && (
+                                    <>
+                                      <div className="w-full h-px bg-slate-100 my-1"></div>
+                                      <button
+                                        onClick={() => {
+                                          setOpenMenuId(null);
+                                          setDeleteUserState({
+                                            isOpen: true,
+                                            userId: user.id,
+                                            label: user.nama_lengkap || user.email || user.username || user.no_hp || `#${user.id}`,
+                                          });
+                                        }}
+                                        className="w-full text-left px-4 py-2.5 hover:bg-rose-50 hover:text-rose-700 transition-colors flex items-center gap-3 text-sm text-rose-600 font-semibold font-sans"
+                                      >
+                                        <span className="material-icons-round text-[18px] text-rose-500">delete_forever</span> Hapus Akun
+                                      </button>
+                                    </>
                                   )}
                                 </div>
                               </>

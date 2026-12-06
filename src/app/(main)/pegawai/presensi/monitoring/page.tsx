@@ -26,6 +26,7 @@ import {
   Send,
 } from 'lucide-react';
 import { formatWorkedMinutes } from '@/lib/presensiTime';
+import { presensiMediaToProxy } from '@/lib/presensiMedia';
 
 function getTodayWib(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -816,7 +817,7 @@ export default function PresensiMonitoringPage() {
                   <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 flex items-center justify-between">
                     <span className="text-xs font-bold text-indigo-900">Lampiran Overview Pegawai</span>
                     <a
-                      href={detailRow.overview_attachment_url}
+                      href={presensiMediaToProxy(detailRow.overview_attachment_url) || detailRow.overview_attachment_url}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:underline"
@@ -946,11 +947,19 @@ export default function PresensiMonitoringPage() {
                             ? `${Math.round(Number(detailRow.check_out_face_score) * 100)}%`
                             : '-'}
                         </p>
-                        <img
-                          src={detailRow.check_out_photo_url}
-                          alt="Selfie Check-Out"
-                          className="w-full max-h-56 object-cover rounded-lg border border-slate-200"
-                        />
+                        <a
+                          href={presensiMediaToProxy(detailRow.check_out_photo_url) || detailRow.check_out_photo_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Klik untuk buka foto ukuran penuh"
+                          className="block"
+                        >
+                          <img
+                            src={presensiMediaToProxy(detailRow.check_out_photo_url) || detailRow.check_out_photo_url}
+                            alt="Selfie Check-Out"
+                            className="w-full max-h-56 object-cover rounded-lg border border-slate-200 hover:opacity-95 transition-opacity"
+                          />
+                        </a>
                       </div>
                     )}
 
@@ -963,11 +972,19 @@ export default function PresensiMonitoringPage() {
                           <p className="text-[11px] text-slate-500 mb-2">
                             {formatWibDateTime(v.waktu_kunjungan)} · {v.notes}
                           </p>
-                          <img
-                            src={v.selfie_url}
-                            alt="Selfie Visit"
-                            className="w-full max-h-56 object-cover rounded-lg border border-slate-200"
-                          />
+                          <a
+                            href={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Klik untuk buka foto ukuran penuh"
+                            className="block"
+                          >
+                            <img
+                              src={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
+                              alt="Selfie Visit"
+                              className="w-full max-h-56 object-cover rounded-lg border border-slate-200 hover:opacity-95 transition-opacity"
+                            />
+                          </a>
                         </div>
                       ))}
 
@@ -983,11 +1000,19 @@ export default function PresensiMonitoringPage() {
                             ? `${Math.round(Number(detailRow.check_in_face_score) * 100)}%`
                             : '-'}
                         </p>
-                        <img
-                          src={detailRow.check_in_photo_url}
-                          alt="Selfie Check-In"
-                          className="w-full max-h-56 object-cover rounded-lg border border-slate-200"
-                        />
+                        <a
+                          href={presensiMediaToProxy(detailRow.check_in_photo_url) || detailRow.check_in_photo_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Klik untuk buka foto ukuran penuh"
+                          className="block"
+                        >
+                          <img
+                            src={presensiMediaToProxy(detailRow.check_in_photo_url) || detailRow.check_in_photo_url}
+                            alt="Selfie Check-In"
+                            className="w-full max-h-56 object-cover rounded-lg border border-slate-200 hover:opacity-95 transition-opacity"
+                          />
+                        </a>
                       </div>
                     )}
                   </div>

@@ -32,6 +32,7 @@ function FamilyTreeInner() {
   const [flowEdges, setFlowEdges]         = useState<any[]>([]);
   const [flowBranches, setFlowBranches]   = useState<any[]>([]);
   const [treeData, setTreeData]           = useState<any>(null);
+  const [showInactive, setShowInactive]   = useState(false);
   const [loading, setLoading]             = useState(false);
   const [error, setError]                 = useState('');
   const [canvasKey, setCanvasKey]         = useState(0);
@@ -43,14 +44,14 @@ function FamilyTreeInner() {
     if (idParam && idParam !== 'undefined') setSelectedId(parseInt(idParam, 10));
   }, [searchParams]);
 
-  // Load family tree when selectedId changes
+  // Load family tree when selectedId or showInactive changes
   useEffect(() => {
     if (!selectedId) return;
     const load = async () => {
       setLoading(true);
       setError('');
       try {
-        const res = await fetch(`/api/family-tree/${selectedId}`);
+        const res = await fetch(`/api/family-tree/${selectedId}?include_inactive=${showInactive}`);
         const json = await res.json();
         if (!json.success) throw new Error(json.message);
         setTreeData(json.data);
@@ -66,20 +67,20 @@ function FamilyTreeInner() {
       }
     };
     load();
-  }, [selectedId]);
+  }, [selectedId, showInactive]);
 
   // Jemaat search autocomplete
   useEffect(() => {
     if (typeof searchQuery !== 'string' || searchQuery.length < 2) { setSearchResults([]); return; }
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/options?type=jemaat_search&q=${encodeURIComponent(searchQuery)}`);
+        const res = await fetch(`/api/options?type=jemaat_search&q=${encodeURIComponent(searchQuery)}&only_active=${!showInactive}`);
         const json = await res.json();
         if (json.success) setSearchResults(json.data || []);
       } catch {}
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, showInactive]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -130,11 +131,18 @@ function FamilyTreeInner() {
               {searchResults.map((item: any, idx: number) => (
                 <button
                   key={`${item.id ?? item.value ?? idx}-${idx}`}
-                  className="w-full text-left px-4 py-2.5 hover:bg-slate-50 text-sm text-slate-700 border-b border-slate-50 last:border-0"
+                  className="w-full text-left px-4 py-2.5 hover:bg-slate-50 text-sm text-slate-700 border-b border-slate-50 last:border-0 flex items-center justify-between gap-2"
                   onClick={() => selectJemaat(item)}
                 >
-                  <span className="font-medium">{item.nama_lengkap || item.label}</span>
-                  {item.jemaat_id && <span className="text-slate-400 ml-2 text-xs">#{item.jemaat_id}</span>}
+                  <div>
+                    <span className="font-medium">{item.nama_lengkap || item.label}</span>
+                    {item.jemaat_id && <span className="text-slate-400 ml-2 text-xs">#{item.jemaat_id}</span>}
+                  </div>
+                  {item.status_jemaat && item.status_jemaat !== 'Aktif' && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold whitespace-nowrap">
+                      ✕ Akun Tidak Aktif
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -142,21 +150,32 @@ function FamilyTreeInner() {
         </div>
       </div>
 
-      {/* Legend */}
-      <div className="flex-shrink-0 flex flex-wrap gap-2 text-xs">
-        {[
-          { color: 'bg-teal-500',   label: 'Saya' },
-          { color: 'bg-rose-400',   label: 'Pasangan' },
-          { color: 'bg-blue-400',   label: 'Ayah / Kakek' },
-          { color: 'bg-pink-400',   label: 'Ibu / Nenek' },
-          { color: 'bg-violet-400', label: 'Anak' },
-          { color: 'bg-amber-400',  label: 'Saudara' },
-        ].map(l => (
-          <span key={l.label} className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200 shadow-sm">
-            <span className={`w-2 h-2 rounded-full ${l.color}`} />
-            {l.label}
-          </span>
-        ))}
+      {/* Legend & Toggle Nonaktif */}
+      <div className="flex-shrink-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { color: 'bg-teal-500',   label: 'Saya' },
+            { color: 'bg-rose-400',   label: 'Pasangan' },
+            { color: 'bg-blue-400',   label: 'Ayah / Kakek' },
+            { color: 'bg-pink-400',   label: 'Ibu / Nenek' },
+            { color: 'bg-violet-400', label: 'Anak' },
+            { color: 'bg-amber-400',  label: 'Saudara' },
+          ].map(l => (
+            <span key={l.label} className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200 shadow-sm">
+              <span className={`w-2 h-2 rounded-full ${l.color}`} />
+              {l.label}
+            </span>
+          ))}
+        </div>
+        <label className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-full border border-slate-200 shadow-sm cursor-pointer select-none hover:bg-slate-50 transition-colors">
+          <input
+            type="checkbox"
+            checked={showInactive}
+            onChange={(e) => setShowInactive(e.target.checked)}
+            className="w-3.5 h-3.5 rounded accent-rose-600 cursor-pointer"
+          />
+          <span className="text-slate-700 font-semibold">Tampilkan Akun Tidak Aktif</span>
+        </label>
       </div>
 
       {/* Canvas area */}

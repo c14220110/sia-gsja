@@ -222,7 +222,17 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error('API /pegawai POST error:', error);
     if (error.code === '23505') {
-       return NextResponse.json({ success: false, message: 'Data yang sama (NIK/Jemaat/ID) sudah ada.' }, { status: 400 });
+      const constraint = String(error?.constraint || '');
+      if (constraint.includes('jemaat_id')) {
+        return NextResponse.json(
+          { success: false, message: 'Data Jemaat ini sudah tertaut pada pegawai aktif lain. Nonaktifkan/resign pegawai lama terlebih dahulu atau pilih jemaat lain.' },
+          { status: 409 }
+        );
+      }
+      if (constraint.includes('id_pegawai')) {
+        return NextResponse.json({ success: false, message: 'ID Pegawai sudah digunakan.' }, { status: 409 });
+      }
+      return NextResponse.json({ success: false, message: 'Data yang sama (NIK/Jemaat/ID) sudah ada.' }, { status: 409 });
     }
     return NextResponse.json({ success: false, message: 'Internal Server Error', error: error.message }, { status: 500 });
   }

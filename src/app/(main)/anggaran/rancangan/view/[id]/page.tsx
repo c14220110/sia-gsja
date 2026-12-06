@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import AnggaranTimeline from '@/components/anggaran/AnggaranTimeline';
 import { formatAkunRa, formatTanggalPelaksanaan } from '@/lib/anggaranFormat';
+import { exportRADetailToPDF } from '@/lib/exportDocumentPDF';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(n);
 
@@ -55,6 +56,7 @@ export default function ViewAnggaranPage({ params }: { params: Promise<{ id: str
   const [isLoading, setIsLoading] = useState(true);
   const [userData, setUserData] = useState<any>(null);
   const [showTimeline, setShowTimeline] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   // State batalkan RA
   const [showBatalModal, setShowBatalModal] = useState(false);
@@ -292,7 +294,23 @@ export default function ViewAnggaranPage({ params }: { params: Promise<{ id: str
           <h2 className="text-base font-bold text-slate-800">Rincian Anggaran</h2>
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-400 font-medium">{items.length} item</span>
-            <button className="w-8 h-8 rounded border border-slate-300 flex justify-center items-center text-slate-500 hover:bg-slate-100"><span className="material-icons-round text-[18px]">print</span></button>
+            <button
+              type="button"
+              onClick={async () => {
+                setIsExportingPdf(true);
+                try {
+                  await exportRADetailToPDF({ data, items });
+                } finally {
+                  setIsExportingPdf(false);
+                }
+              }}
+              disabled={isExportingPdf}
+              title="Download PDF Detail Rancangan Anggaran"
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white flex justify-center items-center gap-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors shadow-xs"
+            >
+              <span className="material-icons-round text-[16px] text-rose-600">picture_as_pdf</span>
+              <span>{isExportingPdf ? 'Membuat...' : 'Download PDF'}</span>
+            </button>
           </div>
         </div>
         <div className="overflow-x-auto w-full">

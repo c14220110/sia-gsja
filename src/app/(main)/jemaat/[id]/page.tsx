@@ -151,6 +151,7 @@ export default function EditJemaatPage() {
   const [treeLoading, setTreeLoading] = useState(false);
   const [treeError, setTreeError]     = useState('');
   const [treeKey, setTreeKey]         = useState(0);
+  const [showInactiveTree, setShowInactiveTree] = useState(false);
 
   // User Auth State
   const [userData, setUserData] = useState<any>(null);
@@ -371,14 +372,14 @@ export default function EditJemaatPage() {
     }
   }, [formData.satelit_id]);
 
-  // Load family tree when switching to family_tree tab
+  // Load family tree when switching to family_tree tab or toggling inactive visibility
   useEffect(() => {
-    if (activeTab !== 'family_tree' || !jemaatId || treeNodes.length > 0) return;
+    if (activeTab !== 'family_tree' || !jemaatId) return;
     const loadTree = async () => {
       setTreeLoading(true);
       setTreeError('');
       try {
-        const res = await fetch(`/api/family-tree/${jemaatId}`);
+        const res = await fetch(`/api/family-tree/${jemaatId}?include_inactive=${showInactiveTree}`);
         const json = await res.json();
         if (!json.success) throw new Error(json.message);
         const { nodes, edges, branches } = buildGraph(json.data);
@@ -393,7 +394,7 @@ export default function EditJemaatPage() {
       }
     };
     loadTree();
-  }, [activeTab, jemaatId]);
+  }, [activeTab, jemaatId, showInactiveTree]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -690,21 +691,32 @@ export default function EditJemaatPage() {
             {/* Family Tree Tab Content */}
             {activeTab === 'family_tree' && (
               <div className="w-full flex flex-col gap-3">
-                {/* Legend */}
-                <div className="flex flex-wrap gap-2 text-xs">
-                  {[
-                    { color: '#14b8a6', label: 'Pusat' },
-                    { color: '#f43f8e', label: 'Pasangan' },
-                    { color: '#3b82f6', label: 'Ayah / Kakek' },
-                    { color: '#ec4899', label: 'Ibu / Nenek' },
-                    { color: '#8b5cf6', label: 'Anak' },
-                    { color: '#f59e0b', label: 'Saudara' },
-                  ].map(l => (
-                    <span key={l.label} className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200 shadow-sm">
-                      <span style={{ background: l.color }} className="w-2 h-2 rounded-full inline-block" />
-                      {l.label}
-                    </span>
-                  ))}
+                {/* Legend & Toggle Nonaktif */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { color: '#14b8a6', label: 'Pusat' },
+                      { color: '#f43f8e', label: 'Pasangan' },
+                      { color: '#3b82f6', label: 'Ayah / Kakek' },
+                      { color: '#ec4899', label: 'Ibu / Nenek' },
+                      { color: '#8b5cf6', label: 'Anak' },
+                      { color: '#f59e0b', label: 'Saudara' },
+                    ].map(l => (
+                      <span key={l.label} className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full border border-slate-200 shadow-sm">
+                        <span style={{ background: l.color }} className="w-2 h-2 rounded-full inline-block" />
+                        {l.label}
+                      </span>
+                    ))}
+                  </div>
+                  <label className="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-full border border-slate-200 shadow-sm cursor-pointer select-none hover:bg-slate-50 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={showInactiveTree}
+                      onChange={(e) => setShowInactiveTree(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded accent-rose-600 cursor-pointer"
+                    />
+                    <span className="text-slate-700 font-semibold">Tampilkan Akun Tidak Aktif</span>
+                  </label>
                 </div>
 
                 {/* Canvas */}

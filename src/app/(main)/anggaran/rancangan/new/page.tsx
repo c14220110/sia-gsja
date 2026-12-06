@@ -3,6 +3,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import { AlertModal } from '@/components/ui/AlertModal';
+import { exportRADetailToPDF } from '@/lib/exportDocumentPDF';
 
 type RincianItem = { id: string; jenis: 'Penerimaan'|'Pengeluaran'; coaId: number; coa: string; sumber_dana: string; uraian: string; deskripsi: string; jumlah: number; satuan: string; harga: number; total: number; };
 type COAOption = { id: number; label: string; saldo_normal: string; grup_laporan: string; };
@@ -552,7 +553,30 @@ export default function InputAnggaranBaruPage() {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
           <h2 className="text-base font-bold text-slate-800">Rincian Anggaran</h2>
-          <button className="w-8 h-8 rounded border border-slate-300 flex justify-center items-center text-slate-500 hover:bg-slate-100"><span className="material-icons-round text-[18px]">print</span></button>
+          <button
+            type="button"
+            onClick={() => exportRADetailToPDF({
+              data: {
+                id: createdId || 'draft',
+                kode_dokumen: 'DRAFT',
+                nama_rancangan: namaRancangan || 'Draft Rancangan Anggaran',
+                kategori_ra: kategoriRa,
+                pola_penggunaan: polaPenggunaan,
+                tanggal_mulai: tanggalMulai,
+                tanggal_selesai: tanggalSelesai,
+                nama_satelit: satelitList.find(s => String(s.id) === satelitId)?.label || '-',
+                nama_komisi: komisiList.find(k => String(k.id) === komisiId)?.label || 'Umum (Non-Komisi)',
+                tahun,
+                status: 'Draft',
+              },
+              items,
+            })}
+            title="Download PDF Draft RA"
+            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white flex justify-center items-center gap-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <span className="material-icons-round text-[16px] text-rose-600">picture_as_pdf</span>
+            <span>Download PDF</span>
+          </button>
         </div>
         <div className="overflow-x-auto w-full">
           <table className="w-full text-left border-collapse min-w-[1000px]">

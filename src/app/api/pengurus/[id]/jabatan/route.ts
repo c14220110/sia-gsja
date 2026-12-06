@@ -42,16 +42,16 @@ export async function POST(
     if (!jabatan_id || !lingkup || !periode_id || !tanggal_mulai || !jalur_pengangkatan) {
       return NextResponse.json({ success: false, message: 'Harap lengkapi semua field wajib jabatan' }, { status: 400 });
     }
-    if (lingkup !== 'Pusat' && !satelit_id) {
+    if (lingkup !== 'Pusat' && lingkup !== 'Departemen' && !satelit_id) {
       return NextResponse.json({ success: false, message: 'Lokasi satelit wajib diisi untuk lingkup non-Pusat' }, { status: 400 });
     }
 
     // Determine final satelit_id
-    let finalSatelitId: number;
+    let finalSatelitId: number | null = null;
     if (lingkup === 'Pusat') {
       // Pusat = satelit id=1 (Eben Haezer, kode '00')
       finalSatelitId = 1;
-    } else {
+    } else if (satelit_id !== null && satelit_id !== undefined && satelit_id !== '') {
       finalSatelitId = parseInt(satelit_id, 10);
     }
 
