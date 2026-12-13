@@ -116,10 +116,10 @@ export class VendorRepository {
        LEFT JOIN (
          SELECT COALESCE(d.vendor_id, j.vendor_id) AS v_id,
                 COUNT(DISTINCT j.id) AS jumlah_transaksi,
-                COALESCE(SUM(GREATEST(d.debit, d.kredit)), 0) AS total_transaksi
+                COALESCE(SUM(CASE WHEN UPPER(d.posisi) = 'DEBIT' THEN d.nominal ELSE 0 END), 0) AS total_transaksi
          FROM public.buku_besar_jurnal_detail d
          JOIN public.buku_besar_jurnal j ON j.id = d.jurnal_id
-         WHERE j.status = 'POSTED' AND COALESCE(d.vendor_id, j.vendor_id) IS NOT NULL
+         WHERE UPPER(j.status) = 'POSTED' AND COALESCE(d.vendor_id, j.vendor_id) IS NOT NULL
          GROUP BY COALESCE(d.vendor_id, j.vendor_id)
        ) tx ON tx.v_id = v.id
        ${where}
@@ -141,15 +141,21 @@ export class VendorRepository {
     if (!vendor) return null;
 
     const historyRes = await pool.query(
-      `SELECT DISTINCT j.id, j.no_referensi, j.tanggal_transaksi, j.deskripsi_umum, j.status,
-              COALESCE(SUM(d.debit), 0)::numeric AS total_debit,
-              COALESCE(SUM(d.kredit), 0)::numeric AS total_kredit,
+      `SELECT j.id,
+              j.nomor_referensi AS no_referensi,
+              j.tanggal_transaksi,
+              j.deskripsi AS deskripsi_umum,
+              j.status,
+              j.total_debit::numeric AS total_debit,
+              j.total_kredit::numeric AS total_kredit,
               s.nama_satelit
        FROM public.buku_besar_jurnal j
-       JOIN public.buku_besar_jurnal_detail d ON d.jurnal_id = j.id
        LEFT JOIN public.satelit s ON s.id = j.satelit_id
-       WHERE j.vendor_id = $1 OR d.vendor_id = $1
-       GROUP BY j.id, j.no_referensi, j.tanggal_transaksi, j.deskripsi_umum, j.status, s.nama_satelit
+       WHERE j.vendor_id = $1
+          OR EXISTS (
+            SELECT 1 FROM public.buku_besar_jurnal_detail d
+            WHERE d.jurnal_id = j.id AND d.vendor_id = $1
+          )
        ORDER BY j.tanggal_transaksi DESC, j.id DESC
        LIMIT 50`,
       [id]
