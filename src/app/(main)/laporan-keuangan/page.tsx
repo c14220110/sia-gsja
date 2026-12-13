@@ -676,8 +676,10 @@ export default function LaporanKeuanganPage() {
           {/* Filter Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 relative z-10">
             <div className="flex flex-col gap-1 min-w-0">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Satelit</label>
+              <label htmlFor="laporan-filter-satelit" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Satelit</label>
               <select
+                id="laporan-filter-satelit"
+                name="satelit_id"
                 value={satelitId}
                 onChange={(e) => setSatelitId(e.target.value)}
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-400"
@@ -692,8 +694,10 @@ export default function LaporanKeuanganPage() {
             </div>
 
             <div className="flex flex-col gap-1 min-w-0">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tahun Buku</label>
+              <label htmlFor="laporan-filter-tahun" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tahun Buku</label>
               <select
+                id="laporan-filter-tahun"
+                name="tahun"
                 value={tahun}
                 onChange={(e) => handleYearChange(Number(e.target.value))}
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-400"
@@ -707,8 +711,10 @@ export default function LaporanKeuanganPage() {
             </div>
 
             <div className="flex flex-col gap-1 min-w-0">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tanggal Mulai</label>
+              <label htmlFor="laporan-filter-start-date" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tanggal Mulai</label>
               <input
+                id="laporan-filter-start-date"
+                name="start_date"
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value || `${tahun}-01-01`)}
@@ -717,8 +723,10 @@ export default function LaporanKeuanganPage() {
             </div>
 
             <div className="flex flex-col gap-1 min-w-0">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tanggal Akhir / Posisi</label>
+              <label htmlFor="laporan-filter-end-date" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tanggal Akhir / Posisi</label>
               <input
+                id="laporan-filter-end-date"
+                name="end_date"
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value || `${tahun}-12-31`)}
