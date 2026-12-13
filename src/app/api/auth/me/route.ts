@@ -56,10 +56,12 @@ export async function GET(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    return NextResponse.json(
+    const response = NextResponse.json(
       { message: 'Invalid token' },
       { status: 401 }
     );
+    response.cookies.delete('access_token');
+    return response;
   }
 }
 
