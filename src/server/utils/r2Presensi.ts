@@ -1,13 +1,5 @@
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
-
-const r2Client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_ENDPOINT!,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-  },
-});
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { r2Client } from '@/lib/r2';
 
 export async function uploadBase64ImageToR2(
   base64DataUrl: string,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { InventarisRepository } from '@/server/repositories/inventaris.repository';
 import { auditLogRepository } from '@/server/repositories/auditLog.repository';
+import { deleteR2InventarisIfUnused } from '@/lib/r2';
 
 const inventarisRepository = new InventarisRepository();
 
@@ -42,11 +43,18 @@ export async function PUT(
     return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 });
   }
 
+  let oldFotoUrl: string | null = null;
+  let newFotoUrl: string | null = null;
   try {
     const { id } = await params;
-    const body = await request.json();
+    const barangId = parseInt(id, 10);
+    const existing = await inventarisRepository.getBarangById(barangId);
+    oldFotoUrl = existing?.foto_url?.trim() || null;
 
-    const success = await inventarisRepository.updateBarang(parseInt(id, 10), {
+    const body = await request.json();
+    newFotoUrl = typeof body.foto_url === 'string' ? (body.foto_url.trim() || null) : null;
+
+    const success = await inventarisRepository.updateBarang(barangId, {
       ...body,
       kategori_id: body.kategori_id ? parseInt(body.kategori_id, 10) : undefined,
       jumlah: body.jumlah ? parseInt(body.jumlah, 10) : undefined,
@@ -60,7 +68,14 @@ export async function PUT(
     });
 
     if (!success) {
+      if (newFotoUrl && newFotoUrl !== oldFotoUrl) {
+        await deleteR2InventarisIfUnused(newFotoUrl);
+      }
       return NextResponse.json({ success: false, message: 'Barang tidak ditemukan' }, { status: 404 });
+    }
+
+    if (oldFotoUrl && oldFotoUrl !== newFotoUrl) {
+      await deleteR2InventarisIfUnused(oldFotoUrl);
     }
 
     try {
@@ -78,6 +93,9 @@ export async function PUT(
 
     return NextResponse.json({ success: true, data: { id: parseInt(id, 10) }, message: 'Barang berhasil diperbarui' });
   } catch (error: any) {
+    if (newFotoUrl && newFotoUrl !== oldFotoUrl) {
+      await deleteR2InventarisIfUnused(newFotoUrl);
+    }
     console.error('[InventarisDetailRoute] PUT error:', error);
     if (error?.code === '23505') {
       if (error?.constraint === 'idx_barang_no_seri_unique') {
@@ -103,9 +121,16 @@ export async function DELETE(
 
   try {
     const { id } = await params;
-    const success = await inventarisRepository.softDeleteBarang(parseInt(id, 10), caller.user_id);
+    const barangId = parseInt(id, 10);
+    const existing = await inventarisRepository.getBarangById(barangId);
+
+    const success = await inventarisRepository.softDeleteBarang(barangId, caller.user_id);
     if (!success) {
       return NextResponse.json({ success: false, message: 'Barang tidak ditemukan' }, { status: 404 });
+    }
+
+    if (existing?.foto_url) {
+      await deleteR2InventarisIfUnused(existing.foto_url);
     }
 
     try {

@@ -5,6 +5,7 @@ import { useLoader } from '@/components/ui/GlobalLoader';
 import { useRouter } from 'next/navigation';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import Link from 'next/link';
+import { compressImageForUpload } from '@/lib/compressImage';
 
 function fotoUrlToProxy(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -127,14 +128,18 @@ export default function EditInventarisPage({ params }: { params: Promise<{ id: s
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       setSelectedFile(file);
-      setPreviewFoto(URL.createObjectURL(file));
+      setPreviewFoto(prev => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(file);
+      });
     }
   };
 
   const uploadFoto = async (): Promise<string> => {
     if (!selectedFile) return formData.foto_url;
+    const fileToUpload = await compressImageForUpload(selectedFile);
     const formDataUpload = new FormData();
-    formDataUpload.append('file', selectedFile);
+    formDataUpload.append('file', fileToUpload);
     const res = await fetch('/api/inventaris/upload', { method: 'POST', body: formDataUpload });
 
     if (!res.ok) {
@@ -175,19 +180,41 @@ export default function EditInventarisPage({ params }: { params: Promise<{ id: s
 
   const capturePhoto = () => {
     if (!videoRef.current) return;
+    const srcW = videoRef.current.videoWidth;
+    const srcH = videoRef.current.videoHeight;
+    if (!srcW || !srcH) return;
+
+    const maxDim = 1280;
+    let targetW = srcW;
+    let targetH = srcH;
+    if (srcW > maxDim || srcH > maxDim) {
+      if (srcW >= srcH) {
+        targetW = maxDim;
+        targetH = Math.max(1, Math.round((srcH * maxDim) / srcW));
+      } else {
+        targetH = maxDim;
+        targetW = Math.max(1, Math.round((srcW * maxDim) / srcH));
+      }
+    }
+
     const canvas = document.createElement('canvas');
-    canvas.width = videoRef.current.videoWidth;
-    canvas.height = videoRef.current.videoHeight;
+    canvas.width = targetW;
+    canvas.height = targetH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.drawImage(videoRef.current, 0, 0);
+    ctx.drawImage(videoRef.current, 0, 0, targetW, targetH);
     canvas.toBlob(blob => {
+      canvas.width = 0;
+      canvas.height = 0;
       if (!blob) return;
       const file = new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' });
       setSelectedFile(file);
-      setPreviewFoto(URL.createObjectURL(blob));
+      setPreviewFoto(prev => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
       stopCamera();
-    }, 'image/jpeg', 0.85);
+    }, 'image/jpeg', 0.8);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -340,7 +367,7 @@ export default function EditInventarisPage({ params }: { params: Promise<{ id: s
                 {previewFoto && <img src={previewFoto} alt="Preview" className="w-24 h-24 object-cover rounded-lg border border-slate-200" />}
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <input type="file" accept="image/*" onChange={handleFileChange} className="max-w-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 transition-colors" />
+                    <input type="file" accept="image/*,.heic,.heif" onChange={handleFileChange} className="max-w-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 transition-colors" />
                     <button
                       type="button"
                       onClick={startCamera}

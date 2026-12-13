@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { InventarisRepository } from '@/server/repositories/inventaris.repository';
 import { auditLogRepository } from '@/server/repositories/auditLog.repository';
+import { deleteR2InventarisIfUnused } from '@/lib/r2';
 
 const inventarisRepository = new InventarisRepository();
 
@@ -55,8 +56,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 });
   }
 
+  let submittedFotoUrl: string | null = null;
   try {
     const body = await request.json();
+    submittedFotoUrl = typeof body.foto_url === 'string' ? (body.foto_url.trim() || null) : null;
 
     if (!body.nama || !body.kategori_id) {
       return NextResponse.json({ success: false, message: 'Nama dan kategori wajib diisi' }, { status: 400 });
@@ -94,6 +97,9 @@ export async function POST(request: NextRequest) {
       message: 'Barang berhasil ditambahkan',
     }, { status: 201 });
   } catch (error: any) {
+    if (submittedFotoUrl) {
+      await deleteR2InventarisIfUnused(submittedFotoUrl);
+    }
     console.error('[InventarisRoute] POST error:', error);
     if (error?.code === '23505') {
       if (error?.constraint === 'idx_barang_no_seri_unique') {

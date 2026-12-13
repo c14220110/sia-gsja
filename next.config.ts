@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     "@tensorflow/tfjs-converter",
     "@tensorflow/tfjs-backend-wasm",
     "@vladmandic/human",
+    "sharp",
   ],
   outputFileTracingIncludes: {
     '/api/kegiatan/[id]/export': ['./public/*.docx'],
