@@ -958,4 +958,88 @@ export class JemaatRepository {
     const res = await pool.query(query, [status, parseInt(id, 10)]);
     return res.rowCount !== null && res.rowCount > 0;
   }
+
+  /**
+   * Permanently delete Jemaat (Super Admin).
+   * Tries hard delete inside SAVEPOINT; falls back to soft-delete + anonymizing unique credentials
+   * if historical transactions/audit rows reference this jemaat.
+   */
+  async deleteJemaatPermanently(id: string): Promise<{ found: boolean; mode?: 'hard_deleted' | 'soft_deleted' }> {
+    const targetId = parseInt(id, 10);
+    if (Number.isNaN(targetId)) return { found: false };
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const existsRes = await client.query(
+        'SELECT id FROM jemaat WHERE id = $1 AND is_deleted = false LIMIT 1',
+        [targetId]
+      );
+      if (!existsRes.rowCount || existsRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return { found: false };
+      }
+
+      // Putus semua referensi relasi keluarga yang mengarah ke jemaat ini
+      await client.query('UPDATE jemaat SET ayah_id = NULL WHERE ayah_id = $1', [targetId]);
+      await client.query('UPDATE jemaat SET ibu_id = NULL WHERE ibu_id = $1', [targetId]);
+      await client.query('UPDATE jemaat SET pasangan_id = NULL WHERE pasangan_id = $1', [targetId]);
+      await client.query('DELETE FROM relasi_jemaat WHERE jemaat_id = $1 OR jemaat_terkait_id = $1', [targetId]);
+
+      await client.query('SAVEPOINT sp_hard_delete_jemaat');
+      try {
+        await client.query('DELETE FROM jemaat_komisi WHERE jemaat_id = $1', [targetId]);
+        await client.query('DELETE FROM jemaat_departemen WHERE jemaat_id = $1', [targetId]);
+        await client.query('DELETE FROM user_role WHERE user_id IN (SELECT id FROM pengguna WHERE jemaat_id = $1)', [targetId]);
+        await client.query('DELETE FROM pengguna WHERE jemaat_id = $1', [targetId]);
+        await client.query('DELETE FROM jemaat WHERE id = $1', [targetId]);
+        await client.query('RELEASE SAVEPOINT sp_hard_delete_jemaat');
+
+        await client.query('COMMIT');
+        return { found: true, mode: 'hard_deleted' };
+      } catch (err: any) {
+        if (err?.code !== '23503') {
+          throw err;
+        }
+        await client.query('ROLLBACK TO SAVEPOINT sp_hard_delete_jemaat');
+        await client.query('RELEASE SAVEPOINT sp_hard_delete_jemaat');
+
+        await client.query('DELETE FROM user_role WHERE user_id IN (SELECT id FROM pengguna WHERE jemaat_id = $1)', [targetId]);
+        await client.query(
+          `UPDATE pengguna
+           SET is_active = false,
+               jemaat_id = NULL,
+               email = CONCAT('deleted_', id, '_', EXTRACT(EPOCH FROM NOW())::bigint, '@deleted.local'),
+               no_hp = NULL,
+               username = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE jemaat_id = $1`,
+          [targetId]
+        );
+
+        await client.query(
+          `UPDATE jemaat
+           SET is_deleted = true,
+               status_jemaat = 'Tidak Aktif',
+               email = NULL,
+               no_hp = NULL,
+               ayah_id = NULL,
+               ibu_id = NULL,
+               pasangan_id = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1`,
+          [targetId]
+        );
+
+        await client.query('COMMIT');
+        return { found: true, mode: 'soft_deleted' };
+      }
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
 }

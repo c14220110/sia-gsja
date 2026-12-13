@@ -54,7 +54,8 @@ export async function GET(
       }
     }
 
-    const data = await familyTreeRepository.getFamilyTree(personId);
+    const includeInactive = new URL(request.url).searchParams.get('include_inactive') === 'true';
+    const data = await familyTreeRepository.getFamilyTree(personId, includeInactive);
 
     if (!data) {
       return NextResponse.json(

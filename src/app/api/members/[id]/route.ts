@@ -265,3 +265,36 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
   }
 }
+
+// DELETE /api/members/:id -> Hanya untuk SUPER_ADMIN
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const caller = getCallerFromRequest(request);
+  if (!caller) {
+    return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+  }
+  if (!caller.is_super_admin) {
+    return NextResponse.json({ success: false, message: 'Forbidden: Hanya Super Admin yang dapat menghapus data jemaat.' }, { status: 403 });
+  }
+
+  try {
+    const { id } = await params;
+    if (!id) {
+      return NextResponse.json({ success: false, message: 'ID wajib diisi' }, { status: 400 });
+    }
+
+    const result = await jemaatRepository.deleteJemaatPermanently(id);
+    if (!result.found) {
+      return NextResponse.json({ success: false, message: 'Jemaat tidak ditemukan' }, { status: 404 });
+    }
+
+    const message =
+      result.mode === 'hard_deleted'
+        ? 'Data jemaat berhasil dihapus permanen.'
+        : 'Data jemaat memiliki riwayat aktivitas/transaksi sehingga diarsipkan permanen (dihapus dari semua daftar & Family Tree) tanpa merusak histori audit.';
+
+    return NextResponse.json({ success: true, mode: result.mode, message }, { status: 200 });
+  } catch (error) {
+    console.error('[MembersRoute] DELETE error:', error);
+    return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
+  }
+}

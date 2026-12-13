@@ -290,12 +290,23 @@ function PersonCard({ node, onClick }: { node: NodeItem; onClick: () => void }) 
   const { jemaat, role, unregistered } = node;
   const color  = ROLE_COLOR[role] || '#94a3b8';
   const isMale = jemaat?.jenis_kelamin === 'Laki-laki';
-  const avBg   = role === 'person' ? '#0d9488' : isMale ? '#3b82f6' : '#ec4899';
+  const isInactive = !unregistered && Boolean(jemaat?.status_jemaat) && jemaat.status_jemaat !== 'Aktif';
+  const avBg   = isInactive ? '#94a3b8' : role === 'person' ? '#0d9488' : isMale ? '#3b82f6' : '#ec4899';
 
   return (
     <div
       onClick={onClick}
-      style={{ width: W, border: `2px solid ${color}`, borderRadius: 16, overflow: 'hidden', background: '#fff', boxShadow: role === 'person' ? `0 4px 20px ${color}40` : '0 2px 8px rgba(0,0,0,0.1)', cursor: unregistered ? 'default' : 'pointer', userSelect: 'none' }}
+      style={{
+        width: W,
+        border: isInactive ? '2px dashed #f43f5e' : `2px solid ${color}`,
+        borderRadius: 16,
+        overflow: 'hidden',
+        background: isInactive ? '#fffafa' : '#fff',
+        opacity: isInactive ? 0.8 : 1,
+        boxShadow: role === 'person' ? `0 4px 20px ${color}40` : '0 2px 8px rgba(0,0,0,0.1)',
+        cursor: unregistered ? 'default' : 'pointer',
+        userSelect: 'none',
+      }}
     >
       <div style={{ background: color, color: '#fff', textAlign: 'center', fontSize: 10, fontWeight: 700, padding: '3px 6px', letterSpacing: 0.6 }}>
         {ROLE_BADGE[role] || role}
@@ -326,9 +337,15 @@ function PersonCard({ node, onClick }: { node: NodeItem; onClick: () => void }) 
             </span>
           )}
           {!unregistered && (
-            <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 99, background: jemaat?.status_jemaat === 'Aktif' ? '#f0fdf4' : '#f8fafc', color: jemaat?.status_jemaat === 'Aktif' ? '#16a34a' : '#94a3b8', fontWeight: 600 }}>
-              {jemaat?.status_jemaat || '-'}
-            </span>
+            jemaat?.status_jemaat === 'Aktif' ? (
+              <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 99, background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', fontWeight: 700 }}>
+                ✓ Akun Aktif
+              </span>
+            ) : (
+              <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 99, background: '#fff1f2', color: '#be123c', border: '1px solid #fecdd3', fontWeight: 700 }}>
+                ✕ {jemaat?.status_jemaat === 'Keluar' ? 'Keluar' : 'Akun Tidak Aktif'}
+              </span>
+            )
           )}
           {unregistered && <span style={{ fontSize: 9, color: '#94a3b8', fontStyle: 'italic' }}>Belum terdaftar</span>}
         </div>

@@ -163,6 +163,7 @@ export class AkunAksesRepository {
       LEFT JOIN jemaat j ON p.jemaat_id = j.id
       LEFT JOIN pegawai pg ON pg.user_id = p.id
       LEFT JOIN user_roles_combined urc ON p.id = urc.user_id
+      WHERE (p.email IS NULL OR p.email NOT LIKE 'deleted_%@deleted.local')
       GROUP BY p.id, j.id, j.satelit_id, pg.id, pg.satelit_id
       ${havingClause}
       ORDER BY p.created_at DESC
@@ -661,6 +662,58 @@ export class AkunAksesRepository {
       try { await client.query('ROLLBACK'); } catch (e) {}
       console.error('Error bulkCreatePengguna:', error);
       return { success: false, createdCount: 0, message: error.message };
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Permanently delete Pengguna (Super Admin only).
+   * Uses SAVEPOINT to hard-delete when unreferenced, or deactivates & anonymizes unique
+   * credentials if audit/transaction history references this user.
+   */
+  async deletePenggunaPermanently(userId: number): Promise<{ found: boolean; mode?: 'hard_deleted' | 'soft_deleted' }> {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const existsRes = await client.query('SELECT id FROM pengguna WHERE id = $1 LIMIT 1', [userId]);
+      if (!existsRes.rowCount || existsRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return { found: false };
+      }
+
+      await client.query('DELETE FROM user_role WHERE user_id = $1', [userId]);
+      await client.query('SAVEPOINT sp_hard_del_user');
+      try {
+        await client.query('DELETE FROM pengguna WHERE id = $1', [userId]);
+        await client.query('RELEASE SAVEPOINT sp_hard_del_user');
+        await client.query('COMMIT');
+        return { found: true, mode: 'hard_deleted' };
+      } catch (err: any) {
+        if (err?.code !== '23503') {
+          throw err;
+        }
+        await client.query('ROLLBACK TO SAVEPOINT sp_hard_del_user');
+        await client.query('RELEASE SAVEPOINT sp_hard_del_user');
+
+        await client.query(
+          `UPDATE pengguna
+           SET is_active = false,
+               jemaat_id = NULL,
+               email = CONCAT('deleted_', id, '_', EXTRACT(EPOCH FROM NOW())::bigint, '@deleted.local'),
+               no_hp = NULL,
+               username = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1`,
+          [userId]
+        );
+        await client.query('COMMIT');
+        return { found: true, mode: 'soft_deleted' };
+      }
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
     } finally {
       client.release();
     }

@@ -24,8 +24,27 @@ const PUBLIC_GET_ONLY_ROUTES = [
   '/api/kegiatan',  // Public schedule page for jemaat (GET only)
 ];
 
+function isTokenUsable(token?: string): boolean {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const bytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function proxy(request: NextRequest) {
   const token = request.cookies.get('access_token')?.value;
+  const hasValidToken = isTokenUsable(token);
   const { pathname } = request.nextUrl;
 
   // 1. API SECURITY GUARD
@@ -40,24 +59,17 @@ export default function proxy(request: NextRequest) {
       return NextResponse.next();
     }
 
-    // Block requests tanpa access_token cookie
-    if (!token) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Authentication required' },
+    // Block requests tanpa access_token cookie atau jika token sudah expired / rusak
+    if (!hasValidToken) {
+      const res = NextResponse.json(
+        { success: false, message: token ? 'Unauthorized: Session expired or invalid' : 'Unauthorized: Authentication required' },
         { status: 401 }
       );
+      if (token) res.cookies.delete('access_token');
+      return res;
     }
 
-    // Basic JWT structure validation (header.payload.signature)
-    const parts = token.split('.');
-    if (parts.length !== 3) {
-      return NextResponse.json(
-        { success: false, message: 'Unauthorized: Invalid token format' },
-        { status: 401 }
-      );
-    }
-
-    // Token ADA dan has valid structurenya — biar  route handler do full JWT verification
+    // Token ADA dan belum expired — biar route handler do full JWT signature verification
     return NextResponse.next();
   }
 
@@ -67,13 +79,22 @@ export default function proxy(request: NextRequest) {
   const isAuthPage = pathname.startsWith('/login') || pathname.startsWith('/reset-password');
   const isPublicPage = isAuthPage || pathname.startsWith('/daftar-jemaat') || pathname.startsWith('/select-role');
 
-  // Ojo ksini ! Belokan yg blom login yang nekat pgn nembus akses yg dikunci nih ya
-  if (!token && !isPublicPage) {
-    return NextResponse.redirect(new URL('/login', request.url));
+  // Ojo ksini ! Belokan yg blom login (atau tokennya expired) ke /login dan bersihkan cookie basi
+  if (!hasValidToken && !isPublicPage) {
+    const res = NextResponse.redirect(new URL('/login', request.url));
+    if (token) res.cookies.delete('access_token');
+    return res;
   }
 
-  // Banting setir ngehalau yang udh login menjauh jauh dri ruang login page ini
-  if (token && isAuthPage) {
+  // Jika sudah di public/auth page tapi masih bawa cookie expired, bersihkan agar tidak loop
+  if (!hasValidToken && isPublicPage) {
+    const res = NextResponse.next();
+    if (token) res.cookies.delete('access_token');
+    return res;
+  }
+
+  // Banting setir ngehalau yang udh login valid menjauh dari ruang login page
+  if (hasValidToken && isAuthPage) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 

@@ -111,6 +111,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       data: result.rows[0] 
     });
   } catch (error: any) {
+    if (error?.code === '23505') {
+      const constraint = String(error?.constraint || '');
+      if (constraint.includes('jemaat_id')) {
+        return NextResponse.json(
+          { success: false, message: 'Data Jemaat ini sudah tertaut pada pegawai aktif lain. Nonaktifkan/resign pegawai lama terlebih dahulu atau pilih jemaat lain.' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ success: false, message: 'Terjadi duplikasi data unik pegawai.' }, { status: 409 });
+    }
     console.error('API /pegawai/[id] PATCH error:', error);
     return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
   }
@@ -235,6 +245,19 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     return NextResponse.json({ success: true, message: 'Data pegawai berhasil diupdate' });
   } catch (error: any) {
+    if (error?.code === '23505') {
+      const constraint = String(error?.constraint || '');
+      if (constraint.includes('jemaat_id')) {
+        return NextResponse.json(
+          { success: false, message: 'Data Jemaat ini sudah tertaut pada pegawai aktif lain. Nonaktifkan/resign pegawai lama terlebih dahulu atau pilih jemaat lain.' },
+          { status: 409 }
+        );
+      }
+      if (constraint.includes('id_pegawai')) {
+        return NextResponse.json({ success: false, message: 'ID Pegawai sudah digunakan.' }, { status: 409 });
+      }
+      return NextResponse.json({ success: false, message: 'Data unik (NIK/Jemaat/ID) sudah terdaftar pada pegawai aktif lain.' }, { status: 409 });
+    }
     console.error('API /pegawai/[id] PUT error:', error);
     return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
   }

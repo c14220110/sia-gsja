@@ -73,9 +73,24 @@ export default function KioskAbsensiPage({ params }: { params: Promise<{ id: str
     fetchEventInfo();
     fetchLogs();
     
-    // Set auto interval refetch logs
-    const interval = setInterval(() => { fetchLogs(true); }, 5000);
-    return () => clearInterval(interval);
+    // Set auto interval refetch logs (15s, paused when tab is hidden)
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchLogs(true);
+      }
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        fetchLogs(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [id]);
 
   // Handle Session & Rotation Logic

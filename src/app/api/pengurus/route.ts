@@ -96,10 +96,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, message: 'Setiap jabatan harus memiliki lingkup, jabatan, periode, tanggal mulai, dan jalur pengangkatan' }, { status: 400 });
       }
 
-      const parsedSatelitId = parseInt(satelit_id, 10);
+      const parsedSatelitId = satelit_id !== null && satelit_id !== undefined && satelit_id !== '' ? parseInt(satelit_id, 10) : null;
+      if (lingkup !== 'Pusat' && lingkup !== 'Departemen' && !parsedSatelitId) {
+        return NextResponse.json({ success: false, message: 'Lokasi satelit wajib diisi untuk lingkup ini.' }, { status: 400 });
+      }
       
       if (!caller.is_super_admin && !caller.permissions.includes('multi_satelit_view')) {
-        if (parsedSatelitId !== caller.satelit_id) {
+        if (!parsedSatelitId || parsedSatelitId !== caller.satelit_id) {
           return NextResponse.json({ success: false, message: 'Akses Ditolak: Anda tidak bisa mengangkat pengurus untuk satelit lain.' }, { status: 403 });
         }
       }

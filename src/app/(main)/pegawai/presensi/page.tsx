@@ -25,6 +25,7 @@ import { VisitDrawer } from '@/components/presensi/VisitDrawer';
 import { CalendarHistoryTab } from '@/components/presensi/CalendarHistoryTab';
 import { findNearestSatelit, calculateDistanceMeters, type SatelitGeofence } from '@/lib/geofence';
 import { formatWorkedMinutes } from '@/lib/presensiTime';
+import { presensiMediaToProxy } from '@/lib/presensiMedia';
 import type { PresensiRecord, KunjunganRecord } from '@/server/repositories/presensi.repository';
 
 function toWibTime(iso?: string | null): string | null {
@@ -469,7 +470,7 @@ export default function PresensiPegawaiPage() {
                   )}
                   {presensi?.overview_attachment_url && (
                     <a
-                      href={presensi.overview_attachment_url}
+                      href={presensiMediaToProxy(presensi.overview_attachment_url) || presensi.overview_attachment_url}
                       target="_blank"
                       rel="noreferrer"
                       className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
@@ -517,7 +518,7 @@ export default function PresensiPegawaiPage() {
                         className="rounded-xl border border-slate-200 p-2.5 flex gap-3 items-start"
                       >
                         <img
-                          src={v.selfie_url}
+                          src={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
                           alt="Selfie Visit"
                           className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
                         />
@@ -593,7 +594,7 @@ export default function PresensiPegawaiPage() {
                     />
                     {presensi?.overview_attachment_url && !overviewFile && (
                       <a
-                        href={presensi.overview_attachment_url}
+                        href={presensiMediaToProxy(presensi.overview_attachment_url) || presensi.overview_attachment_url}
                         target="_blank"
                         rel="noreferrer"
                         className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline"
@@ -621,7 +622,7 @@ export default function PresensiPegawaiPage() {
               <div className="flex items-center gap-3">
                 {pegawai.face_photo_url && !avatarError ? (
                   <img
-                    src={pegawai.face_photo_url}
+                    src={presensiMediaToProxy(pegawai.face_photo_url) || pegawai.face_photo_url}
                     alt={pegawai.nama_lengkap}
                     onError={() => setAvatarError(true)}
                     className="w-14 h-14 rounded-full object-cover border-2 border-[#3B1F3D]"

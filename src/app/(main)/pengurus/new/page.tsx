@@ -145,11 +145,14 @@ export default function NewPengurusPage() {
     setJabatanList(prev => prev.map((j, i) => i === idx ? updated : j));
   };
 
-  // Mantepin pilihan satelit final (misal Pusat diisi otomatis) tiap jabatannya
-  const resolveSatelitId = (jab: JabatanEntry): number => {
+  // Mantepin pilihan satelit final (misal Pusat diisi otomatis, Departemen boleh null jika lintas satelit)
+  const resolveSatelitId = (jab: JabatanEntry): number | null => {
     if (jab.lingkup === 'Pusat') {
       const pusat = satelitOptions.find(s => s.nama_satelit.toLowerCase().includes('pusat') || s.nama_satelit.toLowerCase().includes('eben'));
       return pusat ? pusat.id : 1;
+    }
+    if (jab.lingkup === 'Departemen' && !jab.lokasi_satelit_id) {
+      return null;
     }
     return parseInt(jab.lokasi_satelit_id, 10);
   };
@@ -162,7 +165,7 @@ export default function NewPengurusPage() {
       if (!jab.jabatan_id) { alert(`Jabatan ${i + 1}: Jabatan harus dipilih`); return; }
       if (!jab.periode_id) { alert(`Jabatan ${i + 1}: Periode harus dipilih`); return; }
       if (!jab.tanggal_mulai) { alert(`Jabatan ${i + 1}: Tanggal mulai harus diisi`); return; }
-      if (jab.lingkup !== 'Pusat' && !jab.lokasi_satelit_id) { alert(`Jabatan ${i + 1}: Lokasi satelit harus dipilih`); return; }
+      if (jab.lingkup !== 'Pusat' && jab.lingkup !== 'Departemen' && !jab.lokasi_satelit_id) { alert(`Jabatan ${i + 1}: Lokasi satelit harus dipilih`); return; }
       if (jab.lingkup === 'Komisi' && !jab.komisi_id) { alert(`Jabatan ${i + 1}: Komisi harus dipilih`); return; }
       if (jab.lingkup === 'Departemen' && !jab.departemen_id) { alert(`Jabatan ${i + 1}: Departemen harus dipilih`); return; }
     }

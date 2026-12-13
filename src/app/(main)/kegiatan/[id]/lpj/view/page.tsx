@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { exportLPJDetailToPDF } from '@/lib/exportDocumentPDF';
 
 const fmt = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(n);
 const fmtDate = (d: string) => d ? new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d)) : '-';
@@ -31,6 +32,7 @@ export default function ViewLPJPage() {
   const [raInfo, setRaInfo] = useState<any>(null);
   const [raItemsReference, setRaItemsReference] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -147,6 +149,15 @@ export default function ViewLPJPage() {
   const sisa = totalP - totalK;
   const margin = totalP > 0 ? ((totalP - totalK) / totalP) * 100 : 0;
 
+  const handleDownloadPDF = async () => {
+    setIsExportingPdf(true);
+    try {
+      await exportLPJDetailToPDF({ kegiatan, lpj, items, raInfo, comparisonData, bertahapData });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   if (loading) return (
     <div className="w-full flex flex-col items-center justify-center py-32 gap-3">
       <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
@@ -208,11 +219,20 @@ export default function ViewLPJPage() {
               </Link>
             )}
             <button
+              onClick={handleDownloadPDF}
+              disabled={isExportingPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white text-sm font-bold font-sans transition-all shadow-sm"
+            >
+              <span className="material-icons-round text-[18px]">picture_as_pdf</span>
+              {isExportingPdf ? 'Membuat PDF...' : 'Download PDF'}
+            </button>
+            <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-bold font-sans transition-all shadow-sm"
+              title="Cetak lewat browser"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold font-sans transition-all shadow-sm"
             >
               <span className="material-icons-round text-[18px]">print</span>
-              Cetak / PDF
+              Cetak
             </button>
           </div>
         </div>
@@ -425,8 +445,11 @@ export default function ViewLPJPage() {
                 <span className="material-icons-round text-[18px]">edit</span> Edit LPJ
               </Link>
             )}
-            <button onClick={() => window.print()} className="px-5 py-2.5 rounded-lg bg-transparent border border-slate-600 text-slate-300 hover:bg-slate-800 transition-colors text-sm flex items-center gap-2 font-semibold">
-              <span className="material-icons-round text-[18px]">print</span> Cetak / PDF
+            <button onClick={handleDownloadPDF} disabled={isExportingPdf} className="px-5 py-2.5 rounded-lg bg-slate-800 border border-slate-600 text-white hover:bg-slate-700 disabled:opacity-50 transition-colors text-sm flex items-center gap-2 font-semibold">
+              <span className="material-icons-round text-[18px]">picture_as_pdf</span> {isExportingPdf ? 'Membuat PDF...' : 'Download PDF'}
+            </button>
+            <button onClick={() => window.print()} className="px-4 py-2.5 rounded-lg bg-transparent border border-slate-600 text-slate-300 hover:bg-slate-800 transition-colors text-sm flex items-center gap-2 font-semibold">
+              <span className="material-icons-round text-[18px]">print</span> Cetak
             </button>
           </div>
           <div className="flex gap-5 overflow-x-auto flex-wrap justify-end">
@@ -452,9 +475,6 @@ export default function ViewLPJPage() {
       <style>{`
         @media print {
           @page { size: A4 landscape; margin: 12mm 15mm; }
-          nav, header, footer, aside, [class*="sidebar"], [class*="bottom-nav"] { display: none !important; }
-          body > * { visibility: hidden; }
-          main, main * { visibility: visible !important; }
           .print\\:hidden { display: none !important; }
           table { width: 100% !important; min-width: unset !important; font-size: 8pt !important; border-collapse: collapse !important; }
           th, td { padding: 4pt 6pt !important; word-break: break-word !important; }

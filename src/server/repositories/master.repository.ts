@@ -48,7 +48,7 @@ export class MasterRepository {
     }
 
     const query = `
-      SELECT j.id, j.jemaat_id, j.nama_lengkap, j.jenis_kelamin, j.foto_url, j.satelit_id, s.nama_satelit, j.tanggal_lahir, j.status_pernikahan, j.no_hp, j.email, j.alamat, j.kota, j.kode_pos
+      SELECT j.id, j.jemaat_id, j.nama_lengkap, j.jenis_kelamin, j.foto_url, j.satelit_id, s.nama_satelit, j.tanggal_lahir, j.status_pernikahan, j.status_jemaat, j.no_hp, j.email, j.alamat, j.kota, j.kode_pos
       FROM jemaat j
       JOIN satelit s ON j.satelit_id = s.id
       WHERE ${conditions.join(' AND ')}

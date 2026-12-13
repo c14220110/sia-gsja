@@ -198,3 +198,40 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  const caller = getCallerFromRequest(req);
+  if (!caller) {
+    return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+  }
+  if (!caller.is_super_admin) {
+    return NextResponse.json({ success: false, message: 'Forbidden: Hanya Super Admin yang dapat menghapus akun pengguna.' }, { status: 403 });
+  }
+
+  try {
+    const body = await req.json();
+    const userId = Number(body?.user_id);
+
+    if (!userId || Number.isNaN(userId)) {
+      return NextResponse.json({ success: false, message: 'Parameter user_id diperlukan.' }, { status: 400 });
+    }
+    if (userId === Number(caller.user_id)) {
+      return NextResponse.json({ success: false, message: 'Anda tidak dapat menghapus akun Anda sendiri yang sedang login.' }, { status: 400 });
+    }
+
+    const result = await akunAksesRepository.deletePenggunaPermanently(userId);
+    if (!result.found) {
+      return NextResponse.json({ success: false, message: 'Akun pengguna tidak ditemukan.' }, { status: 404 });
+    }
+
+    const message =
+      result.mode === 'hard_deleted'
+        ? 'Akun pengguna berhasil dihapus permanen.'
+        : 'Akun memiliki riwayat transaksi/audit sehingga dinonaktifkan & dihapus dari daftar pengguna secara permanen.';
+
+    return NextResponse.json({ success: true, mode: result.mode, message });
+  } catch (error: any) {
+    console.error('[AkunAksesUsersRoute] DELETE error:', error);
+    return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
+  }
+}

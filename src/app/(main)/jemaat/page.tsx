@@ -30,6 +30,12 @@ export default function MembersPage() {
     id: null,
     newStatus: ''
   });
+  const [deleteState, setDeleteState] = useState<{ isOpen: boolean; id: number | null; nama: string; kode: string }>({
+    isOpen: false,
+    id: null,
+    nama: '',
+    kode: ''
+  });
 
   // Data sesi pengguna yang login
   const [userData, setUserData] = useState<any>(null);
@@ -177,6 +183,27 @@ export default function MembersPage() {
     } catch (error) {
       console.error(error);
       setSubmitState({ status: 'error', message: 'Terjadi kesalahan koneksi saat mengubah status.' });
+    }
+  };
+
+  const confirmDeleteJemaat = async () => {
+    const { id } = deleteState;
+    if (!id) return;
+    setDeleteState({ isOpen: false, id: null, nama: '', kode: '' });
+    try {
+      setSubmitState({ status: 'loading', message: 'Menghapus data jemaat...' });
+      const res = await fetch(`/api/members/${id}`, { method: 'DELETE' });
+      const result = await res.json();
+      if (result.success) {
+        setData(prev => prev.filter(j => j.id !== id));
+        setTotalItems(prev => Math.max(0, prev - 1));
+        setSubmitState({ status: 'success', message: result.message || 'Data jemaat berhasil dihapus.' });
+      } else {
+        setSubmitState({ status: 'error', message: result.message || 'Gagal menghapus data jemaat.' });
+      }
+    } catch (error) {
+      console.error(error);
+      setSubmitState({ status: 'error', message: 'Terjadi kesalahan koneksi saat menghapus data.' });
     }
   };
 
@@ -417,7 +444,7 @@ export default function MembersPage() {
               <div className="w-80 shrink-0 text-slate-500 text-xs font-bold font-sans uppercase tracking-wider">Nama Lengkap</div>
               <div className="flex-1 min-w-[200px] text-slate-500 text-xs font-bold font-sans uppercase tracking-wider">Satelit/Cabang</div>
               <div className="w-48 shrink-0 text-slate-500 text-xs font-bold font-sans uppercase tracking-wider">Komisi</div>
-              <div className="w-32 shrink-0 text-center text-slate-500 text-xs font-bold font-sans uppercase tracking-wider">Status</div>
+              <div className="w-40 shrink-0 text-center text-slate-500 text-xs font-bold font-sans uppercase tracking-wider">Status</div>
               <div className="w-20 shrink-0 text-right text-slate-500 text-xs font-bold font-sans uppercase tracking-wider">Aksi</div>
             </div>
 
@@ -466,10 +493,20 @@ export default function MembersPage() {
                   <span className="text-slate-400 font-bold ml-1">-</span>
                 )}
               </div>
-              <div className="w-32 shrink-0 flex justify-center">
-                <span className={`px-3 py-1 rounded-full text-xs font-bold font-sans uppercase ${jemaat.status_jemaat === 'Aktif' ? 'bg-emerald-100 text-emerald-700' : jemaat.status_jemaat === 'Keluar' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
-                  {jemaat.status_jemaat}
-                </span>
+              <div className="w-40 shrink-0 flex justify-center">
+                {jemaat.status_jemaat === 'Aktif' ? (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold font-sans uppercase bg-emerald-100 text-emerald-700">
+                    Aktif
+                  </span>
+                ) : jemaat.status_jemaat === 'Keluar' ? (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold font-sans uppercase bg-rose-100 text-rose-700 border border-rose-200 whitespace-nowrap">
+                    <span className="material-icons-round text-[14px]">cancel</span> Keluar
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold font-sans uppercase bg-rose-100 text-rose-700 border border-rose-200 whitespace-nowrap">
+                    <span className="material-icons-round text-[14px]">cancel</span> Akun Tidak Aktif
+                  </span>
+                )}
               </div>
               <div className="w-20 shrink-0 flex justify-end gap-2 text-slate-400 relative">
                  <button 
@@ -510,6 +547,26 @@ export default function MembersPage() {
                                <span className="material-icons-round text-[18px] text-emerald-400">person_add</span> Aktifkan
                              </button>
                            )}
+                         </>
+                       )}
+                       {userData?.is_super_admin && (
+                         <>
+                           <div className="w-full h-px bg-slate-100 my-1"></div>
+                           <button
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               setOpenMenuId(null);
+                               setDeleteState({
+                                 isOpen: true,
+                                 id: jemaat.id,
+                                 nama: toTitleCase(jemaat.nama_lengkap),
+                                 kode: jemaat.jemaat_id || '-',
+                               });
+                             }}
+                             className="w-full text-left px-4 py-2 hover:bg-rose-50 hover:text-rose-700 transition-colors flex items-center gap-3 text-sm text-rose-600 font-semibold font-sans"
+                           >
+                             <span className="material-icons-round text-[18px] text-rose-500">delete_forever</span> Hapus Permanen
+                           </button>
                          </>
                        )}
                      </div>
@@ -556,6 +613,17 @@ export default function MembersPage() {
         message={`Apakah Anda yakin ingin mengubah status jemaat menjadi ${alertState.newStatus}?`}
         onConfirm={confirmToggleStatus}
         onCancel={() => setAlertState({ isOpen: false, id: null, newStatus: '' })}
+      />
+
+      <AlertModal
+        isOpen={deleteState.isOpen}
+        title="Hapus Data Jemaat Permanen?"
+        message={<>Apakah Anda yakin ingin menghapus data <strong>{deleteState.nama}</strong> ({deleteState.kode}) secara permanen? Tindakan ini akan memutus relasi keluarga &amp; menghapus akun login terkait.</>}
+        confirmText="Ya, Hapus Permanen"
+        cancelText="Batal"
+        variant="danger"
+        onConfirm={confirmDeleteJemaat}
+        onCancel={() => setDeleteState({ isOpen: false, id: null, nama: '', kode: '' })}
       />
 
       <SubmitOverlay 

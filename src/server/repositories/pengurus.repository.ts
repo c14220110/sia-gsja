@@ -103,12 +103,14 @@ export class PengurusRepository {
           SELECT JSON_AGG(
             JSON_BUILD_OBJECT(
               'nama', jab2.nama_jabatan,
-              'label', CONCAT(jab2.nama_jabatan, ' · ', dk2.lingkup,
+              'label', CONCAT_WS(' · ',
+                jab2.nama_jabatan,
                 CASE
-                  WHEN s2.nama_satelit IS NOT NULL THEN CONCAT(' · ', s2.nama_satelit)
-                  WHEN kom2.nama_komisi IS NOT NULL THEN CONCAT(' · ', kom2.nama_komisi)
-                  WHEN dep2.nama_departemen IS NOT NULL THEN CONCAT(' · ', dep2.nama_departemen)
-                  ELSE '' END
+                  WHEN dk2.lingkup = 'Komisi' AND kom2.nama_komisi IS NOT NULL THEN kom2.nama_komisi
+                  WHEN dk2.lingkup = 'Departemen' AND dep2.nama_departemen IS NOT NULL THEN dep2.nama_departemen
+                  ELSE dk2.lingkup
+                END,
+                s2.nama_satelit
               ),
               'jabatan_id', dk2.jabatan_id,
               'lingkup', dk2.lingkup,
@@ -156,7 +158,7 @@ export class PengurusRepository {
    */
   async createPengurus(params: {
     jemaat_id:          number;
-    satelit_id:         number;
+    satelit_id:         number | null;
     jabatan_id:         number;
     lingkup:            string;
     komisi_id:          number | null;
@@ -180,10 +182,11 @@ export class PengurusRepository {
       if (jemaatRes.rowCount === 0) throw new Error('Jemaat tidak ditemukan');
       const jemaat_satelit_id: number = jemaatRes.rows[0].satelit_id;
 
-      // 2. Generate ID pengurus berdasarkan satelit lokasi jabatan
+      // 2. Generate ID pengurus berdasarkan satelit lokasi jabatan (fallback satelit asal jemaat jika lintas satelit)
+      const idGenSatelitId = params.satelit_id ?? jemaat_satelit_id;
       const satelitRes = await client.query(
         `SELECT kode_satelit FROM satelit WHERE id = $1`,
-        [params.satelit_id]
+        [idGenSatelitId]
       );
       if (satelitRes.rowCount === 0) throw new Error('Satelit lokasi tidak ditemukan');
 

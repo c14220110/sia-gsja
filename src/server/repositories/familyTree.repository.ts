@@ -34,7 +34,10 @@ export class FamilyTreeRepository {
     return res.rows[0] || null;
   }
 
-  async getSaudara(personId: number): Promise<any[]> {
+  async getSaudara(personId: number, includeInactive = false): Promise<any[]> {
+    const activeCond = includeInactive
+      ? 'AND (rj.jemaat_terkait_id IS NULL OR j.id IS NOT NULL)'
+      : `AND (rj.jemaat_terkait_id IS NULL OR (j.id IS NOT NULL AND j.status_jemaat = 'Aktif'))`;
     const res = await pool.query(
       `SELECT
          rj.id             AS relasi_id,
@@ -48,13 +51,17 @@ export class FamilyTreeRepository {
        FROM relasi_jemaat rj
        JOIN jenis_relasi  jr ON rj.jenis_relasi_id = jr.id AND jr.nama_relasi = 'Saudara Kandung'
        LEFT JOIN jemaat   j  ON rj.jemaat_terkait_id = j.id AND j.is_deleted = false
-       WHERE rj.jemaat_id = $1`,
+       WHERE rj.jemaat_id = $1 ${activeCond}`,
       [personId]
     );
     return res.rows;
   }
 
-  async getAnak(orang_tua_id: number): Promise<any[]> {
+  async getAnak(orang_tua_id: number, includeInactive = false): Promise<any[]> {
+    const activeRelCond = includeInactive
+      ? 'AND (rj.jemaat_terkait_id IS NULL OR j.id IS NOT NULL)'
+      : `AND (rj.jemaat_terkait_id IS NULL OR (j.id IS NOT NULL AND j.status_jemaat = 'Aktif'))`;
+    const activeDirectCond = includeInactive ? '' : `AND j.status_jemaat = 'Aktif'`;
     const res = await pool.query(
       `-- Jalur 1: Anak yang eksplisit diinput oleh orang tua (via relasi_jemaat)
        SELECT
@@ -72,7 +79,7 @@ export class FamilyTreeRepository {
        FROM relasi_jemaat rj
        JOIN jenis_relasi  jr ON rj.jenis_relasi_id = jr.id AND jr.nama_relasi = 'Anak'
        LEFT JOIN jemaat   j  ON rj.jemaat_terkait_id = j.id AND j.is_deleted = false
-       WHERE rj.jemaat_id = $1
+       WHERE rj.jemaat_id = $1 ${activeRelCond}
 
        UNION
 
@@ -94,6 +101,7 @@ export class FamilyTreeRepository {
        FROM jemaat j
        WHERE (j.ayah_id = $1 OR j.ibu_id = $1)
          AND j.is_deleted = false
+         ${activeDirectCond}
          AND (
            -- Hindari duplikat dengan yang sudah ada di jalur 1
            j.id IS NULL OR j.id NOT IN (
@@ -110,7 +118,8 @@ export class FamilyTreeRepository {
     return res.rows;
   }
 
-  async getOrangTuaFromRelasi(anak_id: number): Promise<{ayah: FamilyTreePerson | null, ibu: FamilyTreePerson | null}> {
+  async getOrangTuaFromRelasi(anak_id: number, includeInactive = false): Promise<{ayah: FamilyTreePerson | null, ibu: FamilyTreePerson | null}> {
+    const activeParentCond = includeInactive ? '' : `AND j.status_jemaat = 'Aktif'`;
     const res = await pool.query(
       `SELECT
          j.id, j.jemaat_id, j.nama_lengkap, j.jenis_kelamin, j.tanggal_lahir,
@@ -118,7 +127,7 @@ export class FamilyTreeRepository {
          j.ayah_nama, j.ibu_nama, j.pasangan_nama, s.nama_satelit
        FROM relasi_jemaat rj
        JOIN jenis_relasi  jr ON rj.jenis_relasi_id = jr.id AND jr.nama_relasi = 'Anak'
-       JOIN jemaat        j  ON rj.jemaat_id = j.id AND j.is_deleted = false
+       JOIN jemaat        j  ON rj.jemaat_id = j.id AND j.is_deleted = false ${activeParentCond}
        LEFT JOIN satelit  s  ON j.satelit_id = s.id
        WHERE rj.jemaat_terkait_id = $1`,
       [anak_id]
@@ -134,7 +143,7 @@ export class FamilyTreeRepository {
   }
 
   /** Fetch full family tree data for a person */
-  async getFamilyTree(personId: number) {
+  async getFamilyTree(personId: number, includeInactive = false) {
     const person = await this.getPersonById(personId);
     if (!person) return null;
 
@@ -143,22 +152,32 @@ export class FamilyTreeRepository {
       person.pasangan_nama = null;
     }
 
-    let [ayah, ibu, pasangan, saudara, anak] = await Promise.all([
+    const filterRelative = (p: FamilyTreePerson | null): FamilyTreePerson | null => {
+      if (!p) return null;
+      if (!includeInactive && p.status_jemaat !== 'Aktif') return null;
+      return p;
+    };
+
+    let [ayahRaw, ibuRaw, pasanganRaw, saudara, anak] = await Promise.all([
       person.ayah_id     ? this.getPersonById(person.ayah_id)     : Promise.resolve(null),
       person.ibu_id      ? this.getPersonById(person.ibu_id)      : Promise.resolve(null),
       person.pasangan_id ? this.getPersonById(person.pasangan_id) : Promise.resolve(null),
-      this.getSaudara(personId),
-      this.getAnak(personId),
+      this.getSaudara(personId, includeInactive),
+      this.getAnak(personId, includeInactive),
     ]);
+
+    let ayah = filterRelative(ayahRaw);
+    let ibu = filterRelative(ibuRaw);
+    const pasangan = filterRelative(pasanganRaw);
 
     // Plan cadangan: Kalau dr tabel gaada ngedefinisiin ayah / ibunya sapa, yowis cari mundur nyontek dari jalur 'Anak'nya siapa
     if (!ayah || !ibu) {
-      const parentFallback = await this.getOrangTuaFromRelasi(personId);
+      const parentFallback = await this.getOrangTuaFromRelasi(personId, includeInactive);
       if (!ayah) ayah = parentFallback.ayah;
       if (!ibu) ibu = parentFallback.ibu;
     }
 
-    const [kakekAyah, nenekAyah, kakekIbu, nenekIbu] = await Promise.all([
+    const [kakekAyahRaw, nenekAyahRaw, kakekIbuRaw, nenekIbuRaw] = await Promise.all([
       ayah?.ayah_id ? this.getPersonById(ayah.ayah_id) : Promise.resolve(null),
       ayah?.ibu_id  ? this.getPersonById(ayah.ibu_id)  : Promise.resolve(null),
       ibu?.ayah_id  ? this.getPersonById(ibu.ayah_id)  : Promise.resolve(null),
@@ -173,8 +192,8 @@ export class FamilyTreeRepository {
       saudara,
       anak,
       kakek_nenek: {
-        ayah: { kakek: kakekAyah, nenek: nenekAyah },
-        ibu:  { kakek: kakekIbu,  nenek: nenekIbu  },
+        ayah: { kakek: filterRelative(kakekAyahRaw), nenek: filterRelative(nenekAyahRaw) },
+        ibu:  { kakek: filterRelative(kakekIbuRaw),  nenek: filterRelative(nenekIbuRaw)  },
       },
     };
   }

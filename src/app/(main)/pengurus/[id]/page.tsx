@@ -107,11 +107,23 @@ export default function PengurusDetailPage() {
       alert('Jabatan, Periode, dan Tanggal Mulai wajib diisi.');
       return;
     }
+    if (newJabatan.lingkup !== 'Pusat' && newJabatan.lingkup !== 'Departemen' && !newJabatan.lokasi_satelit_id) {
+      alert('Lokasi satelit wajib dipilih.');
+      return;
+    }
+    if (newJabatan.lingkup === 'Komisi' && !newJabatan.komisi_id) {
+      alert('Komisi wajib dipilih.');
+      return;
+    }
+    if (newJabatan.lingkup === 'Departemen' && !newJabatan.departemen_id) {
+      alert('Departemen wajib dipilih.');
+      return;
+    }
     setSubmitState({ status: 'loading', message: '' });
     try {
       const payload = {
         ...newJabatan,
-        satelit_id: newJabatan.lingkup === 'Pusat' ? 1 : newJabatan.lokasi_satelit_id,
+        satelit_id: newJabatan.lingkup === 'Pusat' ? 1 : (newJabatan.lokasi_satelit_id ? parseInt(newJabatan.lokasi_satelit_id, 10) : null),
         komisi_id: newJabatan.komisi_id || null,
         departemen_id: newJabatan.departemen_id || null,
       };
