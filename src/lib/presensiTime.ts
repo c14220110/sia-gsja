@@ -19,11 +19,16 @@ export function getWibHourMinute(date: Date = new Date()): { hour: number; minut
   return { hour, minute };
 }
 
-export function evaluateCheckInStatus(date: Date = new Date()): 'TEPAT_WAKTU' | 'TERLAMBAT' {
+export function evaluateCheckInStatus(
+  date: Date = new Date(),
+  cutoffHHMM = '08:15'
+): 'TEPAT_WAKTU' | 'TERLAMBAT' {
   const { hour, minute } = getWibHourMinute(date);
   const totalMinutes = hour * 60 + minute;
-  // Jam kerja standar mulai 08:00, toleransi hingga 08:15 WIB
-  return totalMinutes > 8 * 60 + 15 ? 'TERLAMBAT' : 'TEPAT_WAKTU';
+  const match = /^(\d{1,2}):(\d{2})$/.exec((cutoffHHMM || '08:15').trim());
+  const cutoffH = match ? Math.min(23, Math.max(0, Number(match[1]))) : 8;
+  const cutoffM = match ? Math.min(59, Math.max(0, Number(match[2]))) : 15;
+  return totalMinutes > cutoffH * 60 + cutoffM ? 'TERLAMBAT' : 'TEPAT_WAKTU';
 }
 
 export function formatWorkedMinutes(minutes: number): string {

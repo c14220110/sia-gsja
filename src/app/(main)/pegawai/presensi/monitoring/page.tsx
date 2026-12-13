@@ -2,8 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import { AlertModal } from '@/components/ui/AlertModal';
+import { HrFaceOverwriteModal } from '@/components/presensi/hr/HrFaceOverwriteModal';
 import {
   Calendar,
   ChevronLeft,
@@ -24,9 +26,27 @@ import {
   Trash2,
   MessageSquare,
   Send,
+  Camera,
+  Sliders,
+  ShieldCheck,
+  Edit3,
+  Building2,
+  Compass,
+  Navigation,
+  AlertTriangle,
 } from 'lucide-react';
 import { formatWorkedMinutes } from '@/lib/presensiTime';
 import { presensiMediaToProxy } from '@/lib/presensiMedia';
+
+const SatelitGeofenceMap = dynamic(
+  () => import('@/components/presensi/hr/SatelitGeofenceMap').then((m) => m.SatelitGeofenceMap),
+  { ssr: false, loading: () => <div className="h-[360px] rounded-2xl bg-slate-900 flex items-center justify-center text-xs font-bold text-slate-300">Memuat Peta Satelit...</div> }
+);
+
+const SatelitLocationPickerMap = dynamic(
+  () => import('@/components/presensi/hr/SatelitLocationPickerMap').then((m) => m.SatelitLocationPickerMap),
+  { ssr: false, loading: () => <div className="h-[260px] rounded-2xl bg-slate-900 flex items-center justify-center text-xs font-bold text-slate-300">Memuat Peta Picker...</div> }
+);
 
 function getTodayWib(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -74,9 +94,32 @@ export default function PresensiMonitoringPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
 
+  const [activeTab, setActiveTab] = useState<'live' | 'branches' | 'employees' | 'settings'>('live');
   const [rows, setRows] = useState<any[]>([]);
   const [roles, setRoles] = useState<{ id: number; nama_role: string }[]>([]);
   const [satelits, setSatelits] = useState<any[]>([]);
+  const [employeesSetup, setEmployeesSetup] = useState<any[]>([]);
+  const [presensiSettings, setPresensiSettings] = useState({
+    face_match_threshold: 0.4,
+    anti_fake_gps_enabled: true,
+    late_cutoff_time: '08:15',
+  });
+  const [thresholdPctDraft, setThresholdPctDraft] = useState<number>(40);
+  const [antiFakeGpsDraft, setAntiFakeGpsDraft] = useState<boolean>(true);
+  const [lateCutoffDraft, setLateCutoffDraft] = useState<string>('08:15');
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const [empSearch, setEmpSearch] = useState('');
+  const [empLokasiFilter, setEmpLokasiFilter] = useState<'' | 'ALL_SATELIT' | 'SELECTED_SATELIT' | 'WFH'>('');
+  const [empReadinessFilter, setEmpReadinessFilter] = useState<'' | 'READY' | 'NO_FACE' | 'UNLINKED'>('');
+  const [faceModalEmployee, setFaceModalEmployee] = useState<any | null>(null);
+  const [locationModalEmployee, setLocationModalEmployee] = useState<any | null>(null);
+  const [locationModeDraft, setLocationModeDraft] = useState<'ALL_SATELIT' | 'SELECTED_SATELIT' | 'WFH'>('ALL_SATELIT');
+  const [locationSatelitIdsDraft, setLocationSatelitIdsDraft] = useState<number[]>([]);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [selectedMapSatelitId, setSelectedMapSatelitId] = useState<number | null>(null);
+  const [gettingMyGps, setGettingMyGps] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [canManage, setCanManage] = useState(false);
@@ -158,11 +201,18 @@ export default function PresensiMonitoringPage() {
         });
         setRoles(json.data.roles || []);
         setSatelits(json.data.satelits || []);
+        setEmployeesSetup(json.data.employeesSetup || []);
+        if (json.data.settings) {
+          setPresensiSettings(json.data.settings);
+          setThresholdPctDraft(Math.round(Number(json.data.settings.face_match_threshold ?? 0.4) * 100));
+          setAntiFakeGpsDraft(Boolean(json.data.settings.anti_fake_gps_enabled ?? true));
+          setLateCutoffDraft(String(json.data.settings.late_cutoff_time || '08:15'));
+        }
         if (!editSatelitId && json.data.satelits?.length > 0) {
           const first = json.data.satelits[0];
           setEditSatelitId(String(first.id));
-          setEditLat(first.latitude != null ? String(first.latitude) : '');
-          setEditLng(first.longitude != null ? String(first.longitude) : '');
+          setEditLat(first.latitude != null ? String(first.latitude) : '-7.257285');
+          setEditLng(first.longitude != null ? String(first.longitude) : '112.752546');
           setEditRadius(String(first.radius_meter || 100));
         }
       }
@@ -317,11 +367,137 @@ export default function PresensiMonitoringPage() {
     setEditSatelitId(sid);
     const found = satelits.find((s) => String(s.id) === sid);
     if (found) {
-      setEditLat(found.latitude != null ? String(found.latitude) : '');
-      setEditLng(found.longitude != null ? String(found.longitude) : '');
+      setEditLat(found.latitude != null ? String(found.latitude) : '-7.257285');
+      setEditLng(found.longitude != null ? String(found.longitude) : '112.752546');
       setEditRadius(String(found.radius_meter || 100));
     }
   };
+
+  const openSatelitGpsModalFor = (satelit: any) => {
+    setEditSatelitId(String(satelit.id));
+    setEditLat(satelit.latitude != null ? String(satelit.latitude) : '-7.257285');
+    setEditLng(satelit.longitude != null ? String(satelit.longitude) : '112.752546');
+    setEditRadius(String(satelit.radius_meter || 100));
+    setGpsModalOpen(true);
+  };
+
+  const handleUseMyCurrentGps = () => {
+    if (!navigator?.geolocation) {
+      setOverlayState({ status: 'error', message: 'Browser tidak mendukung pembacaan GPS.' });
+      return;
+    }
+    setGettingMyGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setEditLat(pos.coords.latitude.toFixed(6));
+        setEditLng(pos.coords.longitude.toFixed(6));
+        setGettingMyGps(false);
+      },
+      (err) => {
+        setGettingMyGps(false);
+        setOverlayState({ status: 'error', message: err?.message || 'Gagal membaca lokasi GPS saat ini.' });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const openLocationPolicyModal = (emp: any) => {
+    setLocationModalEmployee(emp);
+    setLocationModeDraft((emp.presensi_lokasi_mode as any) || 'ALL_SATELIT');
+    setLocationSatelitIdsDraft(Array.isArray(emp.presensi_allowed_satelit_ids) ? emp.presensi_allowed_satelit_ids.map(Number) : []);
+  };
+
+  const handleSaveEmployeeLocationPolicy = async () => {
+    if (!locationModalEmployee) return;
+    setSavingLocation(true);
+    setOverlayState({ status: 'loading', message: 'Menyimpan kebijakan lokasi absen...' });
+    try {
+      const res = await fetch('/api/pegawai/presensi/monitoring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_employee_location',
+          pegawaiId: locationModalEmployee.id,
+          mode: locationModeDraft,
+          allowedSatelitIds: locationSatelitIdsDraft,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message);
+      setOverlayState({ status: 'success', message: json.message });
+      setLocationModalEmployee(null);
+      loadData();
+    } catch (err: any) {
+      setOverlayState({ status: 'error', message: err?.message || 'Gagal memperbarui lokasi pegawai.' });
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
+  const handleSaveBiometricSettings = async () => {
+    setSavingSettings(true);
+    setOverlayState({ status: 'loading', message: 'Menyimpan pengaturan biometrik...' });
+    try {
+      const res = await fetch('/api/pegawai/presensi/monitoring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_presensi_settings',
+          faceMatchThreshold: thresholdPctDraft / 100,
+          antiFakeGpsEnabled: antiFakeGpsDraft,
+          lateCutoffTime: lateCutoffDraft,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message);
+      setOverlayState({ status: 'success', message: json.message });
+      loadData();
+    } catch (err: any) {
+      setOverlayState({ status: 'error', message: err?.message || 'Gagal menyimpan pengaturan.' });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const mapBranches = useMemo(
+    () =>
+      satelits
+        .filter((s) => s.latitude != null && s.longitude != null && Number.isFinite(Number(s.latitude)) && Number.isFinite(Number(s.longitude)))
+        .map((s) => ({
+          id: Number(s.id),
+          name: s.nama_satelit,
+          branchCode: s.kode_satelit || `SAT-${s.id}`,
+          address: s.gps_location,
+          lat: Number(s.latitude),
+          lng: Number(s.longitude),
+          allowedRadiusMeters: Number(s.radius_meter) || 100,
+        })),
+    [satelits]
+  );
+
+  const employeeReadinessStats = useMemo(() => {
+    const total = employeesSetup.length;
+    const unlinked = employeesSetup.filter((e) => !e.user_id).length;
+    const ready = employeesSetup.filter((e) => e.has_face_descriptor && e.face_photo_url).length;
+    const noFace = total - ready;
+    const pct = total > 0 ? Math.round((ready / total) * 100) : 0;
+    return { total, ready, noFace, unlinked, pct };
+  }, [employeesSetup]);
+
+  const filteredEmployeesSetup = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    return employeesSetup.filter((e) => {
+      if (q) {
+        const hay = `${e.nama_lengkap || ''} ${e.id_pegawai || ''} ${e.no_hp || ''} ${e.nama_satelit || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (empLokasiFilter && (e.presensi_lokasi_mode || 'ALL_SATELIT') !== empLokasiFilter) return false;
+      if (empReadinessFilter === 'READY' && !(e.has_face_descriptor && e.face_photo_url)) return false;
+      if (empReadinessFilter === 'NO_FACE' && e.has_face_descriptor && e.face_photo_url) return false;
+      if (empReadinessFilter === 'UNLINKED' && e.user_id) return false;
+      return true;
+    });
+  }, [employeesSetup, empSearch, empLokasiFilter, empReadinessFilter]);
 
   const handleSaveSatelitGps = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -389,11 +565,10 @@ export default function PresensiMonitoringPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            Attendance & Jurnal Kunjungan Pastoral
+            HR Portal Presensi & Geofence GSJA
           </h1>
           <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-            Monitoring kehadiran harian pegawai (hadir & tidak hadir), filter tanggal & role, serta
-            audit foto selfie & jurnal kunjungan pastoral.
+            Monitoring kehadiran real-time, radar peta geofence satelit, manajemen foto master wajah, &amp; kalibrasi biometrik.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -401,13 +576,68 @@ export default function PresensiMonitoringPage() {
             <button
               type="button"
               onClick={() => setGpsModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50 shadow-xs"
+              className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50 shadow-xs cursor-pointer"
             >
-              <Settings2 className="w-4 h-4 text-indigo-600" />
+              <Settings2 className="w-4 h-4 text-emerald-600" />
               <span>Atur GPS Satelit</span>
             </button>
           )}
         </div>
+      </div>
+
+      {/* 4-Tab HR Portal Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('live')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'live'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          <span>Presensi Live ({stats.hadir}/{stats.total})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('branches')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'branches'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <MapPin className="w-3.5 h-3.5" />
+          <span>Satelit &amp; Geofence ({satelits.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('employees')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'employees'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Data Pegawai ({employeesSetup.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            activeTab === 'settings'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          <span>Biometrik &amp; Pengaturan</span>
+        </button>
       </div>
 
       {/* KPI Cards */}
@@ -432,7 +662,7 @@ export default function PresensiMonitoringPage() {
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
           <div className="flex items-center gap-2 text-amber-600 text-xs font-bold uppercase">
-            <Clock className="w-4 h-4" /> Terlambat (&gt;08:15)
+            <Clock className="w-4 h-4" /> Terlambat (&gt;{presensiSettings.late_cutoff_time})
           </div>
           <div className="text-2xl font-black text-amber-600 mt-1">{stats.terlambat}</div>
         </div>
@@ -443,6 +673,9 @@ export default function PresensiMonitoringPage() {
           <div className="text-2xl font-black text-indigo-700 mt-1">{stats.totalVisits}</div>
         </div>
       </div>
+
+      {activeTab === 'live' && (
+        <>
 
       {/* Filter & Date Navigation Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs flex flex-col gap-3">
@@ -612,11 +845,21 @@ export default function PresensiMonitoringPage() {
                       </td>
                       <td className="py-3 px-3 font-medium text-slate-800">
                         {hasIn ? (
-                          <div>
+                          <div className="space-y-0.5">
                             <div className="font-bold">{formatWibTime(row.check_in_at)} WIB</div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[10px] text-slate-500">
                               {row.check_in_satelit_nama || 'Kantor'}
+                              {row.check_in_distance_m != null && (
+                                <span className="ml-1 font-mono text-emerald-700 bg-emerald-50 px-1 rounded">
+                                  {Math.round(Number(row.check_in_distance_m))}m
+                                </span>
+                              )}
                             </div>
+                            {row.check_in_face_score != null && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                                Wajah {Math.round(Number(row.check_in_face_score) * 100)}%
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="text-slate-300">--:--</span>
@@ -682,6 +925,468 @@ export default function PresensiMonitoringPage() {
           </table>
         </div>
       </div>
+        </>
+      )}
+
+      {/* TAB 2: Satelit & Geofence */}
+      {activeTab === 'branches' && (
+        <div className="flex flex-col gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 md:p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-emerald-600" />
+                  <span>Daftar Satelit &amp; Geotag Gereja</span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                    {satelits.length}
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pusat koordinat GPS &amp; radius geofence resmi untuk memvalidasi absensi selfie pegawai di lapangan.
+                </p>
+              </div>
+              {canManage && satelits.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setGpsModalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit Titik GPS Satelit
+                </button>
+              )}
+            </div>
+
+            {mapBranches.length > 0 ? (
+              <SatelitGeofenceMap
+                branches={mapBranches}
+                selectedBranchId={selectedMapSatelitId}
+                onSelectBranch={(b) => setSelectedMapSatelitId(b.id)}
+              />
+            ) : (
+              <div className="p-8 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs font-semibold text-slate-500">
+                Belum ada satelit yang memiliki koordinat GPS. Klik tombol Edit Titik GPS di kartu satelit untuk menyetel pin lokasi.
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {satelits.map((s) => {
+              const hasCoord = s.latitude != null && s.longitude != null;
+              return (
+                <div
+                  key={s.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-extrabold bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200">
+                        {s.kode_satelit || `SAT-${s.id}`}
+                      </span>
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        Aktif
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-extrabold text-slate-900 mt-2">{s.nama_satelit}</h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                      {s.gps_location || 'Koordinat belum diisi'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 text-[11px]">
+                    <div>
+                      <div className="text-[9px] font-bold text-slate-400 uppercase">Koordinat GPS</div>
+                      <div className="font-mono font-bold text-slate-800 mt-0.5 truncate">
+                        {hasCoord ? `${Number(s.latitude).toFixed(5)}, ${Number(s.longitude).toFixed(5)}` : 'Belum disetel'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] font-bold text-slate-400 uppercase">Radius Toleransi</div>
+                      <div className="font-bold text-emerald-700 mt-0.5">
+                        {s.radius_meter || 100} m
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    {hasCoord && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMapSatelitId(Number(s.id))}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Compass className="w-3.5 h-3.5 text-emerald-600" /> Radar
+                      </button>
+                    )}
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => openSatelitGpsModalFor(s)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-800 hover:bg-slate-100 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-indigo-600" /> Edit Peta
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: Data Pegawai & Kesiapan Presensi */}
+      {activeTab === 'employees' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 md:p-5 shadow-xs space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Data Pegawai &amp; Kesiapan Biometrik Wajah
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Kelola master foto wajah (timpa/upload/kamera) &amp; kebijakan titik lokasi absen setiap pegawai secara instan.
+              </p>
+            </div>
+          </div>
+
+          {/* Readiness Progress Bar */}
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3 font-bold">
+                <span className="text-slate-700">
+                  Total Pegawai Aktif: <span className="text-slate-900">{employeeReadinessStats.total}</span>
+                </span>
+                <span className="text-emerald-700">
+                  ● {employeeReadinessStats.ready} Siap Presensi ({employeeReadinessStats.pct}%)
+                </span>
+                <span className="text-amber-600">
+                  ● {employeeReadinessStats.noFace} Belum Ada Master Wajah
+                </span>
+                <span className="text-rose-600">
+                  ● {employeeReadinessStats.unlinked} Belum Tertaut Akun Login
+                </span>
+              </div>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden flex">
+              <div
+                className="bg-emerald-500 h-full transition-all"
+                style={{ width: `${employeeReadinessStats.pct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Search & Readiness Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={empSearch}
+                onChange={(e) => setEmpSearch(e.target.value)}
+                placeholder="Cari nama pegawai, ID, no. HP, satelit..."
+                className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-slate-900"
+              />
+            </div>
+            <select
+              value={empReadinessFilter}
+              onChange={(e) => setEmpReadinessFilter(e.target.value as any)}
+              className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+            >
+              <option value="">Semua Status Wajah</option>
+              <option value="READY">Siap Presensi</option>
+              <option value="NO_FACE">Belum Ada Foto Wajah</option>
+              <option value="UNLINKED">Akun Login Belum Tertaut</option>
+            </select>
+            <select
+              value={empLokasiFilter}
+              onChange={(e) => setEmpLokasiFilter(e.target.value as any)}
+              className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+            >
+              <option value="">Semua Kebijakan Lokasi</option>
+              <option value="ALL_SATELIT">Semua Satelit</option>
+              <option value="SELECTED_SATELIT">Satelit Tertentu</option>
+              <option value="WFH">WFH / Bebas Lokasi</option>
+            </select>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-4">Pegawai &amp; Foto Master</th>
+                  <th className="py-3 px-3">Satelit / Jabatan</th>
+                  <th className="py-3 px-3">Dapat Absen Di</th>
+                  <th className="py-3 px-3">Status Kesiapan</th>
+                  <th className="py-3 px-4 text-right">Aksi HR</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredEmployeesSetup.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-400">
+                      Tidak ada pegawai yang cocok dengan filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredEmployeesSetup.map((emp) => {
+                    const isFaceReady = Boolean(emp.has_face_descriptor && emp.face_photo_url);
+                    const mode = emp.presensi_lokasi_mode || 'ALL_SATELIT';
+                    const allowedCount = Array.isArray(emp.presensi_allowed_satelit_ids) ? emp.presensi_allowed_satelit_ids.length : 0;
+                    const modeLabel =
+                      mode === 'WFH'
+                        ? 'WFH / Bebas'
+                        : mode === 'SELECTED_SATELIT'
+                        ? `${allowedCount || 1} Satelit`
+                        : 'Semua Satelit';
+
+                    return (
+                      <tr key={emp.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            {emp.face_photo_url ? (
+                              <img
+                                src={presensiMediaToProxy(emp.face_photo_url) || emp.face_photo_url}
+                                alt={emp.nama_lengkap}
+                                className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center font-extrabold text-slate-500 shrink-0">
+                                {(emp.nama_lengkap || '?').charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div>
+                              <div className="font-bold text-slate-900">{emp.nama_lengkap}</div>
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                {emp.id_pegawai} {emp.no_hp ? `· ${emp.no_hp}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-slate-800">{emp.nama_satelit || 'Pusat'}</div>
+                          <div className="text-[11px] text-slate-400">{emp.nama_jabatan || '-'}</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <button
+                            type="button"
+                            disabled={!canManage}
+                            onClick={() => openLocationPolicyModal(emp)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${
+                              mode === 'WFH'
+                                ? 'bg-purple-50 border-purple-200 text-purple-700'
+                                : mode === 'SELECTED_SATELIT'
+                                ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>{modeLabel}</span>
+                          </button>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex flex-col gap-1 items-start">
+                            {isFaceReady ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3" /> Siap Presensi
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                <AlertTriangle className="w-3 h-3" /> Belum Ada Wajah
+                              </span>
+                            )}
+                            {!emp.user_id && (
+                              <span className="text-[10px] font-semibold text-rose-600">
+                                Belum tertaut akun login
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {canManage && (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setFaceModalEmployee(emp)}
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Camera className="w-3.5 h-3.5" /> Timpa Wajah
+                              </button>
+                              {isFaceReady && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetFace(emp.id, emp.nama_lengkap)}
+                                  className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Hapus permanen Face ID & foto master dari R2"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: Biometrik & Pengaturan */}
+      {activeTab === 'settings' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 shadow-xs space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
+                <Sliders className="w-5 h-5 text-indigo-600" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Pengaturan Biometrik &amp; Sensitivitas Wajah
+                  </h2>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                    AI Face Match
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Atur sensitivitas pencocokan biometrik wajah, proteksi Anti-Fake GPS, dan jam batas terlambat saat Check-In / Check-Out.
+                </p>
+              </div>
+            </div>
+            {canManage && (
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={handleSaveBiometricSettings}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Slider Ambang Batas */}
+          <div className="p-4 md:p-5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-extrabold text-slate-900">
+                  Ambang Batas Skor Minimal Kemiripan:{' '}
+                  <span className="text-indigo-600">{thresholdPctDraft}%</span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Skor hasil perbandingan foto selfie dengan master foto wajah pegawai harus &ge; {thresholdPctDraft}% agar presensi diterima.
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                  thresholdPctDraft >= 46
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    : thresholdPctDraft >= 40
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                }`}
+              >
+                {thresholdPctDraft >= 46
+                  ? 'Ketat (46% - 75%)'
+                  : thresholdPctDraft >= 40
+                  ? 'Seimbang (40% - 45%)'
+                  : 'Longgar (30% - 39%)'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <input
+                type="range"
+                min={30}
+                max={75}
+                step={1}
+                disabled={!canManage}
+                value={thresholdPctDraft}
+                onChange={(e) => setThresholdPctDraft(Number(e.target.value))}
+                className="flex-1 accent-indigo-600 cursor-pointer"
+              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={30}
+                  max={75}
+                  disabled={!canManage}
+                  value={thresholdPctDraft}
+                  onChange={(e) => setThresholdPctDraft(Math.max(30, Math.min(75, Number(e.target.value) || 40)))}
+                  className="w-16 h-9 px-2 text-center rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900"
+                />
+                <span className="text-sm font-bold text-slate-500">%</span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 space-y-1">
+              <div>
+                <strong>Keterangan:</strong>{' '}
+                {thresholdPctDraft >= 46
+                  ? 'Cocok untuk tingkat keamanan tinggi dengan pencahayaan kamera yang terang dan merata.'
+                  : thresholdPctDraft >= 40
+                  ? 'Cocok untuk pemakaian harian di berbagai kondisi pencahayaan HP Android/iPhone.'
+                  : 'Toleransi tinggi untuk kamera beresolusi rendah atau kondisi pencahayaan redup.'}
+              </div>
+              <div className="text-indigo-700 font-semibold">
+                ★ Rekomendasi Standar: 40% memberikan keseimbangan optimal antara keamanan biometrik dan kelancaran presensi harian.
+              </div>
+            </div>
+          </div>
+
+          {/* Anti-Fake GPS & Late Cutoff Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl border border-slate-200 bg-white flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-sm font-extrabold text-slate-900">Proteksi Anti-Fake GPS</div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Menolak otomatis koordinat sintetis dengan akurasi tepat 0 meter (Fake GPS App), tetap menerima akurasi alami dalam ruangan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!canManage}
+                onClick={() => setAntiFakeGpsDraft((v) => !v)}
+                className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 cursor-pointer ${
+                  antiFakeGpsDraft ? 'bg-emerald-500' : 'bg-slate-300'
+                }`}
+                aria-label="Toggle Anti-Fake GPS"
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    antiFakeGpsDraft ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl border border-slate-200 bg-white flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-sm font-extrabold text-slate-900">Batas Jam Terlambat (WIB)</div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Check-In setelah jam ini otomatis berstatus Terlambat.
+                  </p>
+                </div>
+              </div>
+              <input
+                type="time"
+                disabled={!canManage}
+                value={lateCutoffDraft}
+                onChange={(e) => setLateCutoffDraft(e.target.value || '08:15')}
+                className="h-10 px-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 bg-slate-50"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Odoo-Style Detail Modal (Form Kiri + Chatter Foto Kanan) */}
       {detailRow && (
@@ -1023,29 +1728,30 @@ export default function PresensiMonitoringPage() {
         </div>
       )}
 
-      {/* Modal Pengaturan GPS Satelit */}
+      {/* Modal Pengaturan GPS Satelit dengan Real Maps */}
       {gpsModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                Pengaturan Titik GPS & Radius Satelit
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-emerald-600" />
+                <span>Pengaturan Titik GPS &amp; Radius Satelit</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setGpsModalOpen(false)}
-                className="p-1.5 rounded-lg bg-slate-100 text-slate-600"
+                className="p-1.5 rounded-lg bg-slate-200/70 hover:bg-slate-200 text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveSatelitGps} className="p-5 flex flex-col gap-3">
+            <form onSubmit={handleSaveSatelitGps} className="p-5 flex flex-col gap-3.5 overflow-y-auto">
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1">Pilih Satelit</label>
                 <select
                   value={editSatelitId}
                   onChange={(e) => handleSelectEditSatelit(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-semibold bg-white"
                 >
                   {satelits.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -1054,56 +1760,218 @@ export default function PresensiMonitoringPage() {
                   ))}
                 </select>
               </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700">Titik Koordinat GPS Satelit</span>
+                <button
+                  type="button"
+                  disabled={gettingMyGps}
+                  onClick={handleUseMyCurrentGps}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Navigation className="w-3 h-3" />
+                  <span>{gettingMyGps ? 'Membaca GPS...' : 'Gunakan Lokasi Saya Saat Ini'}</span>
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">Latitude</label>
+                  <label className="text-[11px] font-bold text-slate-500 block mb-1">Latitude GPS</label>
                   <input
                     type="number"
                     step="any"
                     required
                     value={editLat}
                     onChange={(e) => setEditLat(e.target.value)}
-                    placeholder="-7.257500"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                    placeholder="-7.257285"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1">Longitude</label>
+                  <label className="text-[11px] font-bold text-slate-500 block mb-1">Longitude GPS</label>
                   <input
                     type="number"
                     step="any"
                     required
                     value={editLng}
                     onChange={(e) => setEditLng(e.target.value)}
-                    placeholder="112.752100"
-                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                    placeholder="112.752546"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold"
                   />
                 </div>
               </div>
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">
-                  Radius Check-In (Meter)
-                </label>
+
+              {/* Real Interactive Leaflet Map Picker */}
+              <SatelitLocationPickerMap
+                lat={Number(editLat) || -7.257285}
+                lng={Number(editLng) || 112.752546}
+                radius={Number(editRadius) || 100}
+                onChangeLocation={(lat, lng) => {
+                  setEditLat(String(lat));
+                  setEditLng(String(lng));
+                }}
+                className="h-56"
+              />
+
+              {/* Radius Slider & Preset Pills */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700">Radius Geofence (Meter)</label>
+                  <span className="text-xs font-extrabold text-emerald-700">{editRadius} m</span>
+                </div>
                 <input
-                  type="number"
-                  min={20}
-                  max={5000}
-                  required
-                  value={editRadius}
+                  type="range"
+                  min={10}
+                  max={1000}
+                  step={5}
+                  value={Math.min(1000, Math.max(10, Number(editRadius) || 100))}
                   onChange={(e) => setEditRadius(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm"
+                  className="w-full accent-emerald-600 cursor-pointer"
                 />
+                <div className="flex flex-wrap gap-1.5">
+                  {[10, 25, 50, 100, 250, 500, 1000].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setEditRadius(String(r))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        Number(editRadius) === r
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {r >= 1000 ? '1 km' : `${r} m`}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <button
-                type="submit"
-                disabled={savingGps}
-                className="mt-1 w-full py-3 rounded-xl bg-[#3B1F3D] text-white text-sm font-bold disabled:opacity-50"
-              >
-                {savingGps ? 'Menyimpan...' : 'Simpan Titik GPS Satelit'}
-              </button>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setGpsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingGps}
+                  className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {savingGps ? 'Menyimpan...' : 'Simpan Titik GPS Satelit'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
+      )}
+
+      {/* Modal Kebijakan Lokasi Absen Pegawai */}
+      {locationModalEmployee && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Kebijakan Lokasi Presensi</h3>
+                <p className="text-xs text-slate-500">{locationModalEmployee.nama_lengkap}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLocationModalEmployee(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              {[
+                { key: 'ALL_SATELIT', title: 'Semua Satelit Aktif', desc: 'Dapat Check-In di satelit GSJA mana saja.' },
+                { key: 'SELECTED_SATELIT', title: 'Satelit Tertentu', desc: 'Pilih satu atau lebih satelit yang diizinkan.' },
+                { key: 'WFH', title: 'WFH / Bebas Lokasi', desc: 'Dapat Check-In dari mana saja (tetap wajib GPS & wajah).' },
+              ].map((opt) => (
+                <label
+                  key={opt.key}
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                    locationModeDraft === opt.key
+                      ? 'border-indigo-500 bg-indigo-50/50'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="lokasi_mode"
+                    checked={locationModeDraft === opt.key}
+                    onChange={() => setLocationModeDraft(opt.key as any)}
+                    className="mt-0.5 accent-indigo-600"
+                  />
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">{opt.title}</div>
+                    <div className="text-[11px] text-slate-500">{opt.desc}</div>
+                  </div>
+                </label>
+              ))}
+
+              {locationModeDraft === 'SELECTED_SATELIT' && (
+                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 max-h-44 overflow-y-auto space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-600 mb-1">Pilih Satelit yang Diizinkan:</div>
+                  {satelits.map((s) => {
+                    const checked = locationSatelitIdsDraft.includes(Number(s.id));
+                    return (
+                      <label key={s.id} className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const idNum = Number(s.id);
+                            setLocationSatelitIdsDraft((prev) =>
+                              e.target.checked ? [...prev, idNum] : prev.filter((x) => x !== idNum)
+                            );
+                          }}
+                          className="accent-indigo-600"
+                        />
+                        <span>{s.nama_satelit}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLocationModalEmployee(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={savingLocation}
+                onClick={handleSaveEmployeeLocationPolicy}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {savingLocation ? 'Menyimpan...' : 'Simpan Kebijakan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Timpa Master Foto Wajah oleh HR */}
+      {faceModalEmployee && (
+        <HrFaceOverwriteModal
+          employee={faceModalEmployee}
+          onClose={() => setFaceModalEmployee(null)}
+          onSuccess={(msg) => {
+            setFaceModalEmployee(null);
+            setOverlayState({ status: 'success', message: msg });
+            loadData();
+          }}
+          onError={(msg) => {
+            setOverlayState({ status: 'error', message: msg });
+          }}
+        />
       )}
     </div>
   );

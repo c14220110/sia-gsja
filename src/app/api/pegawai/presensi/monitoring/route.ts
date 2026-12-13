@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
-import { PresensiRepository } from '@/server/repositories/presensi.repository';
+import { PresensiRepository, type PresensiLokasiMode } from '@/server/repositories/presensi.repository';
 import { getTodayWibDateString } from '@/lib/presensiTime';
+import { deletePresensiR2Object, uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
 
 const presensiRepository = new PresensiRepository();
 
@@ -29,19 +30,25 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get('status') || undefined;
     const search = searchParams.get('search')?.trim() || undefined;
 
-    const result = await presensiRepository.getMonitoringByDate({
-      tanggal,
-      roleId,
-      satelitId,
-      status,
-      search,
-    });
+    const [result, settings, employeesSetup] = await Promise.all([
+      presensiRepository.getMonitoringByDate({
+        tanggal,
+        roleId,
+        satelitId,
+        status,
+        search,
+      }),
+      presensiRepository.getPresensiSettings(),
+      presensiRepository.listEmployeesForPresensiSetup(),
+    ]);
 
     return NextResponse.json({
       success: true,
       data: {
         date: tanggal,
         ...result,
+        settings,
+        employeesSetup,
       },
     });
   } catch (error) {
@@ -73,15 +80,84 @@ export async function POST(request: NextRequest) {
       if (!pegawaiId) {
         return NextResponse.json({ success: false, message: 'pegawaiId wajib diisi' }, { status: 400 });
       }
-      await presensiRepository.resetFaceEnrollment(pegawaiId);
-      return NextResponse.json({ success: true, message: 'Face ID pegawai berhasil direset.' });
+      const { previousPhotoUrl } = await presensiRepository.resetFaceEnrollment(pegawaiId);
+      if (previousPhotoUrl) {
+        await deletePresensiR2Object(previousPhotoUrl);
+      }
+      return NextResponse.json({ success: true, message: 'Face ID & foto master pegawai berhasil dihapus permanen.' });
+    }
+
+    if (action === 'hr_overwrite_face') {
+      const pegawaiId = Number(body.pegawaiId);
+      const { descriptor, photoBase64 } = body;
+      if (!pegawaiId || !Array.isArray(descriptor) || descriptor.length !== 1024 || !photoBase64) {
+        return NextResponse.json(
+          { success: false, message: 'pegawaiId, foto, dan data wajah (1024 dimensi) wajib valid.' },
+          { status: 400 }
+        );
+      }
+      const newPhotoUrl = await uploadBase64ImageToR2(photoBase64, 'enroll');
+      const { previousPhotoUrl } = await presensiRepository.saveFaceEnrollment(
+        pegawaiId,
+        descriptor.map(Number),
+        newPhotoUrl
+      );
+      if (previousPhotoUrl && previousPhotoUrl !== newPhotoUrl) {
+        await deletePresensiR2Object(previousPhotoUrl);
+      }
+      return NextResponse.json({
+        success: true,
+        data: { face_photo_url: newPhotoUrl },
+        message: 'Master foto wajah berhasil ditimpa & foto lama dihapus permanen dari R2.',
+      });
+    }
+
+    if (action === 'update_employee_location') {
+      const pegawaiId = Number(body.pegawaiId);
+      const rawMode = String(body.mode || 'ALL_SATELIT');
+      const validModes: PresensiLokasiMode[] = ['ALL_SATELIT', 'SELECTED_SATELIT', 'WFH'];
+      if (!pegawaiId || !validModes.includes(rawMode as PresensiLokasiMode)) {
+        return NextResponse.json({ success: false, message: 'Parameter kebijakan lokasi tidak valid.' }, { status: 400 });
+      }
+      const allowedSatelitIds = Array.isArray(body.allowedSatelitIds)
+        ? body.allowedSatelitIds.map(Number).filter((n: number) => Number.isInteger(n) && n > 0)
+        : [];
+      await presensiRepository.updateEmployeeLocationPolicy(
+        pegawaiId,
+        rawMode as PresensiLokasiMode,
+        allowedSatelitIds
+      );
+      return NextResponse.json({
+        success: true,
+        message: 'Kebijakan lokasi absen pegawai berhasil diperbarui.',
+      });
+    }
+
+    if (action === 'update_presensi_settings') {
+      const rawThreshold = Number(body.faceMatchThreshold);
+      const faceMatchThreshold = Math.max(0.3, Math.min(0.75, Number.isFinite(rawThreshold) ? rawThreshold : 0.4));
+      const antiFakeGpsEnabled = Boolean(body.antiFakeGpsEnabled ?? true);
+      const rawCutoff = String(body.lateCutoffTime || '08:15').trim();
+      const lateCutoffTime = /^\d{2}:\d{2}$/.test(rawCutoff) ? rawCutoff : '08:15';
+
+      const saved = await presensiRepository.updatePresensiSettings({
+        faceMatchThreshold: Math.round(faceMatchThreshold * 100) / 100,
+        antiFakeGpsEnabled,
+        lateCutoffTime,
+        actorUserId: caller.user_id,
+      });
+      return NextResponse.json({
+        success: true,
+        data: saved,
+        message: `Pengaturan biometrik (minimal ${Math.round(saved.face_match_threshold * 100)}%) berhasil disimpan.`,
+      });
     }
 
     if (action === 'update_satelit_gps') {
       const satelitId = Number(body.satelitId);
       const latitude = Number(body.latitude);
       const longitude = Number(body.longitude);
-      const radiusMeter = Math.max(20, Math.min(5000, Number(body.radiusMeter) || 100));
+      const radiusMeter = Math.max(10, Math.min(5000, Number(body.radiusMeter) || 100));
       const gpsLocation = body.gpsLocation ? String(body.gpsLocation) : undefined;
 
       if (!satelitId || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
@@ -153,19 +229,21 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, message: 'pegawaiId dan tanggal wajib diisi' }, { status: 400 });
       }
       const actorName = await presensiRepository.getActorDisplayName(caller.user_id);
-      const deleted = await presensiRepository.adminHardDeletePresensi({
+      const result = await presensiRepository.adminHardDeletePresensi({
         pegawaiId,
         tanggal,
         actorUserId: caller.user_id,
         actorName,
         reason: body.reason ? String(body.reason) : undefined,
       });
-      if (!deleted) {
+      if (!result.deleted) {
         return NextResponse.json({ success: false, message: 'Data presensi tidak ditemukan untuk dihapus.' }, { status: 404 });
       }
+      if (result.checkInPhotoUrl) await deletePresensiR2Object(result.checkInPhotoUrl);
+      if (result.checkOutPhotoUrl) await deletePresensiR2Object(result.checkOutPhotoUrl);
       return NextResponse.json({
         success: true,
-        message: 'Data presensi berhasil dihapus permanen (Hard Delete). Pegawai kini dapat Check-In ulang.',
+        message: 'Data presensi & foto terkait berhasil dihapus permanen. Pegawai kini dapat Check-In ulang.',
       });
     }
 
