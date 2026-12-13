@@ -19,11 +19,24 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
+    const idParam = searchParams.get('id');
+    if (idParam) {
+      const detail = await vendorRepository.getById(Number(idParam));
+      if (!detail) {
+        return NextResponse.json({ success: false, message: 'Vendor tidak ditemukan' }, { status: 404 });
+      }
+      return NextResponse.json({ success: true, data: detail });
+    }
+
     const search = searchParams.get('search') || undefined;
+    const kategori = searchParams.get('kategori') || undefined;
+    const status = searchParams.get('status') || undefined;
     const includeInactive = searchParams.get('include_inactive') === 'true';
 
     const data = await vendorRepository.list({
       search,
+      kategori,
+      status,
       activeOnly: !includeInactive,
     });
     return NextResponse.json({ success: true, data });

@@ -1,52 +1,87 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Edit3, Plus, Search, Trash2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Building2, CheckCircle2, Clock, Edit3, Eye, Plus, Search, Trash2 } from 'lucide-react';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import { AlertModal } from '@/components/ui/AlertModal';
+import { VendorFormModal } from '@/components/buku-besar/VendorFormModal';
+import { VendorDetailModal } from '@/components/buku-besar/VendorDetailModal';
+import {
+  CoaOption,
+  EMPTY_VENDOR_FORM,
+  VendorDetailData,
+  VendorFormState,
+  VendorItem,
+  getInitials,
+} from '@/components/buku-besar/vendorTypes';
 
-interface VendorItem {
-  id: number;
-  kode_vendor: string;
-  nama_vendor: string;
-  kategori: string | null;
-  no_hp: string | null;
-  email: string | null;
-  alamat: string | null;
-  nama_bank: string | null;
-  no_rekening: string | null;
-  atas_nama_rekening: string | null;
-  npwp: string | null;
-  is_active: boolean;
+const CATEGORY_FILTER_PILLS = [
+  { label: 'Semua', value: 'SEMUA' },
+  { label: 'Elektronik', value: 'Elektronik' },
+  { label: 'ATK', value: 'ATK' },
+  { label: 'Jasa', value: 'Jasa' },
+  { label: 'Konstruksi', value: 'Konstruksi' },
+  { label: 'Konsumsi', value: 'Konsumsi' },
+];
+
+function vendorToForm(v: VendorItem): VendorFormState {
+  return {
+    id: v.id,
+    kode_vendor: v.kode_vendor || '',
+    nama_vendor: v.nama_vendor || '',
+    kategori: v.kategori || 'Elektronik & Maintenance',
+    nama_kontak: v.nama_kontak || '',
+    no_hp: v.no_hp || '',
+    email: v.email || '',
+    alamat: v.alamat || '',
+    kota: v.kota || '',
+    npwp: v.npwp || '',
+    syarat_pembayaran: v.syarat_pembayaran || 'Net 30',
+    nama_bank: v.nama_bank || 'BCA',
+    no_rekening: v.no_rekening || '',
+    atas_nama_rekening: v.atas_nama_rekening || '',
+    nama_npwp: v.nama_npwp || '',
+    alamat_faktur_pajak: v.alamat_faktur_pajak || '',
+    tipe_ppn: v.tipe_ppn || 'Non-PKP / Tanpa PPN',
+    default_pph: v.default_pph || 'Tanpa PPh',
+    batas_hutang: String(Number(v.batas_hutang || 0)),
+    mata_uang: v.mata_uang || 'IDR — Rupiah Indonesia',
+    tipe_vendor: v.tipe_vendor || 'Supplier (Pemasok Barang)',
+    akun_hutang_id: v.akun_hutang_id ? String(v.akun_hutang_id) : '',
+    pic_list: Array.isArray(v.pic_list) ? v.pic_list : [],
+    catatan: v.catatan || '',
+    status: v.status || (v.is_active ? 'AKTIF' : 'NON-AKTIF'),
+  };
 }
-
-const EMPTY_FORM = {
-  id: 0,
-  kode_vendor: '',
-  nama_vendor: '',
-  kategori: '',
-  no_hp: '',
-  email: '',
-  alamat: '',
-  nama_bank: '',
-  no_rekening: '',
-  atas_nama_rekening: '',
-  npwp: '',
-};
 
 export default function MasterVendorPage() {
   const [vendors, setVendors] = useState<VendorItem[]>([]);
+  const [coaOptions, setCoaOptions] = useState<CoaOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [kategoriFilter, setKategoriFilter] = useState('SEMUA');
+  const [statusFilter, setStatusFilter] = useState('SEMUA');
   const [canManage, setCanManage] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [submitState, setSubmitState] = useState<{ status: 'idle' | 'loading' | 'success' | 'error'; message: string }>({
-    status: 'idle',
-    message: '',
-  });
-  const [confirmState, setConfirmState] = useState<{ isOpen: boolean; title: string; message: string; onConfirm: () => void }>({
+  const [form, setForm] = useState<VendorFormState>(EMPTY_VENDOR_FORM);
+  const [initialForm, setInitialForm] = useState<VendorFormState>(EMPTY_VENDOR_FORM);
+
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailData, setDetailData] = useState<VendorDetailData | null>(null);
+
+  const [submitState, setSubmitState] = useState<{
+    status: 'idle' | 'loading' | 'success' | 'error';
+    message: string;
+  }>({ status: 'idle', message: '' });
+
+  const [confirmState, setConfirmState] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+  }>({
     isOpen: false,
     title: '',
     message: '',
@@ -54,21 +89,39 @@ export default function MasterVendorPage() {
   });
 
   useEffect(() => {
+    let active = true;
     fetch('/api/auth/me')
       .then((r) => (r.ok ? r.json() : null))
       .then((auth) => {
+        if (!active) return;
         if (auth?.is_super_admin || auth?.permissions?.includes('buku_besar_manage')) {
           setCanManage(true);
         }
       })
       .catch(() => {});
+
+    fetch('/api/buku-besar/coa')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.success && Array.isArray(json.data)) {
+          setCoaOptions(json.data.filter((c: CoaOption) => c.is_active !== false));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadVendors = useCallback(async () => {
     setLoading(true);
     try {
       const qs = new URLSearchParams();
+      qs.set('include_inactive', 'true');
       if (search.trim()) qs.set('search', search.trim());
+      if (kategoriFilter !== 'SEMUA') qs.set('kategori', kategoriFilter);
+      if (statusFilter !== 'SEMUA') qs.set('status', statusFilter);
       const res = await fetch(`/api/buku-besar/vendor?${qs.toString()}`);
       const json = await res.json();
       if (json.success) setVendors(json.data || []);
@@ -77,32 +130,55 @@ export default function MasterVendorPage() {
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, kategoriFilter, statusFilter]);
 
   useEffect(() => {
     loadVendors();
   }, [loadVendors]);
 
+  const stats = useMemo(() => {
+    const total = vendors.length;
+    const aktif = vendors.filter((v) => (v.status || (v.is_active ? 'AKTIF' : 'NON-AKTIF')) === 'AKTIF').length;
+    const menunggu = vendors.filter((v) => v.status === 'MENUNGGU').length;
+    const pct = total > 0 ? Math.round((aktif / total) * 100) : 0;
+    return { total, aktif, menunggu, pct };
+  }, [vendors]);
+
   const openCreate = () => {
-    setForm(EMPTY_FORM);
+    const defaultHutang = coaOptions.find((c) => c.kode_akun.startsWith('21'));
+    const nextForm: VendorFormState = {
+      ...EMPTY_VENDOR_FORM,
+      akun_hutang_id: defaultHutang ? String(defaultHutang.id) : '',
+    };
+    setForm(nextForm);
+    setInitialForm(nextForm);
     setModalOpen(true);
   };
 
   const openEdit = (v: VendorItem) => {
-    setForm({
-      id: v.id,
-      kode_vendor: v.kode_vendor || '',
-      nama_vendor: v.nama_vendor || '',
-      kategori: v.kategori || '',
-      no_hp: v.no_hp || '',
-      email: v.email || '',
-      alamat: v.alamat || '',
-      nama_bank: v.nama_bank || '',
-      no_rekening: v.no_rekening || '',
-      atas_nama_rekening: v.atas_nama_rekening || '',
-      npwp: v.npwp || '',
-    });
+    const mapped = vendorToForm(v);
+    setForm(mapped);
+    setInitialForm(mapped);
+    setDetailOpen(false);
     setModalOpen(true);
+  };
+
+  const openDetail = async (v: VendorItem) => {
+    setDetailOpen(true);
+    setDetailLoading(true);
+    try {
+      const res = await fetch(`/api/buku-besar/vendor?id=${v.id}`);
+      const json = await res.json();
+      if (json.success) {
+        setDetailData(json.data);
+      } else {
+        setDetailData({ ...v, histori_transaksi: [] });
+      }
+    } catch {
+      setDetailData({ ...v, histori_transaksi: [] });
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -121,8 +197,9 @@ export default function MasterVendorPage() {
       setSubmitState({ status: 'success', message: json.message });
       setModalOpen(false);
       loadVendors();
-    } catch (err: any) {
-      setSubmitState({ status: 'error', message: err?.message || 'Gagal menyimpan vendor' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan vendor';
+      setSubmitState({ status: 'error', message: msg });
     }
   };
 
@@ -140,15 +217,23 @@ export default function MasterVendorPage() {
           if (!res.ok || !json.success) throw new Error(json.message);
           setSubmitState({ status: 'success', message: json.message });
           loadVendors();
-        } catch (err: any) {
-          setSubmitState({ status: 'error', message: err?.message || 'Gagal menonaktifkan vendor' });
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : 'Gagal menonaktifkan vendor';
+          setSubmitState({ status: 'error', message: msg });
         }
       },
     });
   };
 
+  const statusPillClass = (v: VendorItem) => {
+    const s = (v.status || (v.is_active ? 'AKTIF' : 'NON-AKTIF')).toUpperCase();
+    if (s === 'NON-AKTIF') return 'bg-rose-100 text-rose-700';
+    if (s === 'MENUNGGU') return 'bg-amber-100 text-amber-700';
+    return 'bg-emerald-100 text-emerald-700';
+  };
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-5">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5">
       <SubmitOverlay
         status={submitState.status}
         message={submitState.message}
@@ -162,110 +247,231 @@ export default function MasterVendorPage() {
         onCancel={() => setConfirmState((p) => ({ ...p, isOpen: false }))}
       />
 
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             <Building2 className="w-6 h-6 text-[#3B1F3D]" />
-            <span>Master Vendor / Rekanan</span>
+            <span>Daftar Vendor &amp; Supplier</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Daftar pemasok &amp; rekanan gereja untuk pencatatan Jurnal Umum dan transaksi Kas &amp; Bank.
+            Kelola data master vendor dan supplier yang terdaftar dalam sistem
           </p>
         </div>
         {canManage && (
           <button
             type="button"
             onClick={openCreate}
-            className="px-4 py-2.5 rounded-xl bg-[#3B1F3D] hover:bg-[#2d162f] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> Tambah Vendor
+            <Plus className="w-4 h-4" /> Tambah Vendor Baru
           </button>
         )}
       </div>
 
+      {/* 3 KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+              Total Vendor Terdaftar
+            </div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1">{stats.total}</div>
+            <div className="text-[11px] text-slate-400">Vendor &amp; Supplier</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-slate-100 text-[#3B1F3D] flex items-center justify-center">
+            <Building2 className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-2xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-bold text-emerald-700 uppercase tracking-wide">
+              Vendor Aktif
+            </div>
+            <div className="text-2xl font-extrabold text-emerald-700 mt-1">{stats.aktif}</div>
+            <div className="text-[11px] text-emerald-600">{stats.pct}% dari total vendor</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <CheckCircle2 className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-amber-200 p-4 shadow-2xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-bold text-amber-700 uppercase tracking-wide">
+              Menunggu Verifikasi
+            </div>
+            <div className="text-2xl font-extrabold text-amber-700 mt-1">{stats.menunggu}</div>
+            <div className="text-[11px] text-amber-600">Perlu tinjauan admin</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Filter & Table Card */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-4">
-        <div className="relative max-w-sm">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari kode, nama vendor, kategori, HP..."
-            className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-[#3B1F3D]"
-          />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Category Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-slate-400 mr-1">Filter:</span>
+            {CATEGORY_FILTER_PILLS.map((pill) => {
+              const active = kategoriFilter === pill.value;
+              return (
+                <button
+                  key={pill.value}
+                  type="button"
+                  onClick={() => setKategoriFilter(pill.value)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#3B1F3D] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search & Status Select */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-9 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-white"
+            >
+              <option value="SEMUA">Semua Status</option>
+              <option value="AKTIF">AKTIF</option>
+              <option value="MENUNGGU">MENUNGGU</option>
+              <option value="NON-AKTIF">NON-AKTIF</option>
+            </select>
+            <div className="relative min-w-[240px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari Nama Vendor, ID, atau Kontak..."
+                className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 text-xs outline-none focus:ring-2 focus:ring-[#3B1F3D]"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="text-[11px] text-slate-500">
+          Menampilkan <span className="font-bold text-slate-800">{vendors.length}</span> vendor
         </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-4">Kode &amp; Nama Vendor</th>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
+                <th className="py-3 px-3">ID Vendor</th>
+                <th className="py-3 px-3">Nama Vendor &amp; Supplier</th>
                 <th className="py-3 px-3">Kategori</th>
-                <th className="py-3 px-3">Kontak</th>
-                <th className="py-3 px-3">Rekening Bank</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-3">Kontak Person</th>
+                <th className="py-3 px-3">Kota / Alamat</th>
+                <th className="py-3 px-3">Syarat &amp; Bank</th>
+                <th className="py-3 px-3 text-center">Status</th>
+                <th className="py-3 px-3 text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
                     Memuat master vendor...
                   </td>
                 </tr>
               ) : vendors.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
-                    Belum ada data vendor. Klik Tambah Vendor untuk memulai.
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                    Belum ada data vendor yang cocok. Klik Tambah Vendor Baru untuk memulai.
                   </td>
                 </tr>
               ) : (
                 vendors.map((v) => (
                   <tr key={v.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{v.nama_vendor}</div>
-                      <div className="text-[11px] font-mono text-slate-400">{v.kode_vendor}</div>
+                    <td className="py-3 px-3 font-mono font-bold text-slate-700 whitespace-nowrap">
+                      {v.kode_vendor}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-[#3B1F3D]/10 text-[#3B1F3D] font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                          {getInitials(v.nama_vendor)}
+                        </div>
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(v)}
+                            className="font-bold text-slate-900 hover:text-[#3B1F3D] text-left cursor-pointer"
+                          >
+                            {v.nama_vendor}
+                          </button>
+                          {v.email && <div className="text-[11px] text-slate-400">{v.email}</div>}
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-3 text-slate-700 font-medium">{v.kategori || '-'}</td>
                     <td className="py-3 px-3 text-slate-600">
-                      <div>{v.no_hp || '-'}</div>
-                      {v.email && <div className="text-[11px] text-slate-400">{v.email}</div>}
+                      <div className="font-semibold text-slate-800">{v.nama_kontak || '-'}</div>
+                      <div className="text-[11px] text-slate-500">{v.no_hp || '-'}</div>
+                    </td>
+                    <td className="py-3 px-3 text-slate-600 max-w-[180px]">
+                      <div className="font-semibold text-slate-800">{v.kota || '-'}</div>
+                      {v.alamat && <div className="text-[11px] text-slate-400 truncate">{v.alamat}</div>}
                     </td>
                     <td className="py-3 px-3 text-slate-600">
-                      {v.no_rekening ? (
-                        <div>
-                          <div className="font-semibold">
-                            {v.nama_bank || 'Bank'} · {v.no_rekening}
-                          </div>
-                          {v.atas_nama_rekening && (
-                            <div className="text-[11px] text-slate-400">a.n. {v.atas_nama_rekening}</div>
-                          )}
+                      <div className="font-semibold text-slate-800">{v.syarat_pembayaran || '-'}</div>
+                      {v.no_rekening && (
+                        <div className="text-[11px] text-slate-400">
+                          {v.nama_bank || 'Bank'} · {v.no_rekening}
                         </div>
-                      ) : (
-                        '-'
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      {canManage && (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEdit(v)}
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                            title="Edit Vendor"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeactivate(v)}
-                            className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="Nonaktifkan Vendor"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
+                    <td className="py-3 px-3 text-center">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${statusPillClass(v)}`}
+                      >
+                        {v.status || (v.is_active ? 'AKTIF' : 'NON-AKTIF')}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openDetail(v)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          title="Lihat Detail Vendor"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(v)}
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              title="Edit Vendor"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            {v.is_active && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeactivate(v)}
+                                className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Nonaktifkan Vendor"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -275,128 +481,24 @@ export default function MasterVendorPage() {
         </div>
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                {form.id ? 'Edit Data Vendor' : 'Tambah Vendor Baru'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSave} className="p-5 space-y-3 max-h-[80vh] overflow-y-auto text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">Kode Vendor</label>
-                  <input
-                    type="text"
-                    value={form.kode_vendor}
-                    onChange={(e) => setForm({ ...form, kode_vendor: e.target.value })}
-                    placeholder="Otomatis jika kosong"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-600 block mb-1">Nama Vendor / Rekanan *</label>
-                  <input
-                    type="text"
-                    required
-                    value={form.nama_vendor}
-                    onChange={(e) => setForm({ ...form, nama_vendor: e.target.value })}
-                    placeholder="Contoh: CV Mitra Berkat"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">Kategori</label>
-                  <input
-                    type="text"
-                    value={form.kategori}
-                    onChange={(e) => setForm({ ...form, kategori: e.target.value })}
-                    placeholder="Konsumsi / Sound / Kontraktor"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">No. HP / WhatsApp</label>
-                  <input
-                    type="text"
-                    value={form.no_hp}
-                    onChange={(e) => setForm({ ...form, no_hp: e.target.value })}
-                    placeholder="08..."
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">Nama Bank</label>
-                  <input
-                    type="text"
-                    value={form.nama_bank}
-                    onChange={(e) => setForm({ ...form, nama_bank: e.target.value })}
-                    placeholder="BCA / Mandiri"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">No. Rekening</label>
-                  <input
-                    type="text"
-                    value={form.no_rekening}
-                    onChange={(e) => setForm({ ...form, no_rekening: e.target.value })}
-                    placeholder="No rekening"
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">Atas Nama</label>
-                  <input
-                    type="text"
-                    value={form.atas_nama_rekening}
-                    onChange={(e) => setForm({ ...form, atas_nama_rekening: e.target.value })}
-                    placeholder="Nama pemilik rek."
-                    className="w-full h-9 px-3 rounded-lg border border-slate-300"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">Alamat</label>
-                <textarea
-                  rows={2}
-                  value={form.alamat}
-                  onChange={(e) => setForm({ ...form, alamat: e.target.value })}
-                  placeholder="Alamat vendor"
-                  className="w-full p-2.5 rounded-lg border border-slate-300"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 font-bold hover:bg-slate-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#3B1F3D] hover:bg-[#2d162f] text-white font-bold cursor-pointer"
-                >
-                  Simpan Vendor
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <VendorFormModal
+        isOpen={modalOpen}
+        form={form}
+        initialForm={initialForm}
+        coaOptions={coaOptions}
+        onChange={setForm}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleSave}
+      />
+
+      <VendorDetailModal
+        isOpen={detailOpen}
+        loading={detailLoading}
+        detail={detailData}
+        canManage={canManage}
+        onClose={() => setDetailOpen(false)}
+        onEdit={(v) => openEdit(v)}
+      />
     </div>
   );
 }
