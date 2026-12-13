@@ -1,16 +1,7 @@
 import { NextResponse } from 'next/server';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
-
-// R2 client — KHUSUS inventaris, TIDAK mengubah /api/upload yang sudah ada
-const r2Client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_ENDPOINT!,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-  },
-});
+import { optimizeInventarisImage, r2Client } from '@/lib/r2';
 
 export async function POST(request: Request) {
   const caller = getCallerFromRequest(request);
@@ -35,23 +26,44 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: 'Ukuran file maksimal 10MB' }, { status: 400 });
     }
 
-    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json({ success: false, message: 'Format file harus JPG, PNG, atau WebP' }, { status: 400 });
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+    const rawExt = (file.name.split('.').pop() || '').toLowerCase();
+    const extToMime: Record<string, string> = {
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      webp: 'image/webp',
+      heic: 'image/heic',
+      heif: 'image/heif',
+    };
+
+    const mime = (file.type || '').toLowerCase();
+    const isAllowedMime = allowedTypes.includes(mime);
+    const isGenericWithImageExt = (!mime || mime === 'application/octet-stream') && rawExt in extToMime;
+
+    if (!isAllowedMime && !isGenericWithImageExt) {
+      return NextResponse.json({ success: false, message: 'Format file harus JPG, PNG, WebP, atau HEIC' }, { status: 400 });
     }
 
     const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
+    const rawBuffer = Buffer.from(bytes);
+
+    const fallbackContentType = isAllowedMime ? (mime === 'image/jpg' ? 'image/jpeg' : mime) : extToMime[rawExt];
+    const fallbackExt = rawExt in extToMime ? (rawExt === 'jpeg' ? 'jpg' : rawExt) : 'jpg';
+    const { buffer, contentType, ext } = await optimizeInventarisImage(
+      rawBuffer,
+      fallbackContentType,
+      fallbackExt
+    );
 
     // Simpan di folder inventaris/ dengan nama unik
-    const ext = file.name.split('.').pop() || 'jpg';
     const fileName = `inventaris/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
 
     await r2Client.send(new PutObjectCommand({
       Bucket: process.env.R2_BUCKET_NAME!,
       Key: fileName,
       Body: buffer,
-      ContentType: file.type,
+      ContentType: contentType,
       CacheControl: 'public, max-age=31536000',
     }));
 

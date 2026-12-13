@@ -1,18 +1,9 @@
 import { NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import ExcelJS from 'exceljs';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
-
-// R2 client for uploading photos from Google Drive during import
-const r2Client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_ENDPOINT!,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-  },
-});
+import { deleteR2InventarisIfUnused, optimizeInventarisImage, r2Client } from '@/lib/r2';
 
 /** Extract the file ID from various Google Drive link formats */
 function extractGDriveFileId(url: string): string | null {
@@ -88,23 +79,29 @@ async function downloadGDriveToR2(
     }
 
     const arrayBuf = await imageRes.arrayBuffer();
-    const buffer = Buffer.from(arrayBuf);
+    const rawBuffer = Buffer.from(arrayBuf);
 
-    if (buffer.length > 10 * 1024 * 1024) {
+    if (rawBuffer.length > 10 * 1024 * 1024) {
       return { url: null, error: 'Foto terlalu besar (maksimal 10MB)' };
     }
 
     const extMap: Record<string, string> = {
       'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
     };
-    const ext = extMap[contentType] || 'jpg';
+    const normalizedMime = contentType.split(';')[0].trim().toLowerCase();
+    const fallbackExt = extMap[normalizedMime] || 'jpg';
+    const { buffer, contentType: finalContentType, ext } = await optimizeInventarisImage(
+      rawBuffer,
+      normalizedMime || 'image/jpeg',
+      fallbackExt
+    );
     const fileName = `inventaris/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
 
     await r2Client.send(new PutObjectCommand({
       Bucket: process.env.R2_BUCKET_NAME!,
       Key: fileName,
       Body: buffer,
-      ContentType: contentType,
+      ContentType: finalContentType,
       CacheControl: 'public, max-age=31536000',
     }));
 
@@ -261,6 +258,7 @@ export async function POST(request: Request) {
 
         // ── Download foto from Google Drive if link provided ──
         let fotoUrl: string | null = null;
+        let newlyUploadedUrl: string | null = null;
         if (rd.linkFoto) {
           // Check cache first (same link = reuse R2 URL)
           if (fotoCache.has(rd.linkFoto)) {
@@ -268,6 +266,7 @@ export async function POST(request: Request) {
           } else {
             const fotoResult = await downloadGDriveToR2(rd.linkFoto);
             fotoUrl = fotoResult.url;
+            newlyUploadedUrl = fotoResult.url;
             fotoCache.set(rd.linkFoto, fotoUrl);
             if (fotoResult.error) {
               sheetResult.errors.push(
@@ -320,6 +319,10 @@ export async function POST(request: Request) {
             sheetResult.inserted += jumlah;
           }
         } catch (err: any) {
+          if (newlyUploadedUrl) {
+            fotoCache.delete(rd.linkFoto);
+            await deleteR2InventarisIfUnused(newlyUploadedUrl);
+          }
           sheetResult.errors.push(`Baris ${rd.rowNumber} "${rd.nama}": ${err.message}`);
           sheetResult.skipped++;
         }

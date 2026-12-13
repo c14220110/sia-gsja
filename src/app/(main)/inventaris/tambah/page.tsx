@@ -5,6 +5,7 @@ import { useLoader } from '@/components/ui/GlobalLoader';
 import { useRouter } from 'next/navigation';
 import { SubmitOverlay } from '@/components/ui/SubmitOverlay';
 import Link from 'next/link';
+import { compressImageForUpload } from '@/lib/compressImage';
 
 export default function TambahInventarisPage() {
   const { showLoader, hideLoader } = useLoader();
@@ -86,15 +87,19 @@ export default function TambahInventarisPage() {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       setSelectedFile(file);
-      setPreviewFoto(URL.createObjectURL(file));
+      setPreviewFoto(prev => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(file);
+      });
     }
   };
 
   const uploadFoto = async (): Promise<string> => {
     if (!selectedFile) return formData.foto_url;
 
+    const fileToUpload = await compressImageForUpload(selectedFile);
     const formDataUpload = new FormData();
-    formDataUpload.append('file', selectedFile);
+    formDataUpload.append('file', fileToUpload);
 
     const res = await fetch('/api/inventaris/upload', {
       method: 'POST',
@@ -309,7 +314,7 @@ export default function TambahInventarisPage() {
                 {previewFoto && (
                   <img src={previewFoto} alt="Preview" className="w-24 h-24 object-cover rounded-lg border border-slate-200" />
                 )}
-                <input type="file" accept="image/*" onChange={handleFileChange} className="w-full max-w-sm px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 transition-colors" />
+                <input type="file" accept="image/*,.heic,.heif" onChange={handleFileChange} className="w-full max-w-sm px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 transition-colors" />
               </div>
             </div>
           </div>
