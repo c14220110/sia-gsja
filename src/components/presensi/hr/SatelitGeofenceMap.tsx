@@ -23,6 +23,16 @@ interface SatelitGeofenceMapProps {
 
 type MapTileMode = 'SATELLITE' | 'STREETS' | 'DARK';
 
+function escapeHtml(value?: string | null): string {
+  if (!value) return '';
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function ensureLeafletPosSafety(L: any) {
   if (!L || L._patchedPosSafety) return;
 
@@ -303,6 +313,8 @@ export const SatelitGeofenceMap: React.FC<SatelitGeofenceMapProps> = ({
 
           circlesRef.current.push(circle, innerCore);
 
+          const safeCode = escapeHtml(b.branchCode || b.name);
+          const safeName = escapeHtml(b.name);
           const iconHtml = `
             <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer; transform: translate(-50%, -50%);">
               <div style="
@@ -315,7 +327,7 @@ export const SatelitGeofenceMap: React.FC<SatelitGeofenceMapProps> = ({
                 font-family: monospace; font-size: 11px; font-weight: 800; white-space: nowrap;
               ">
                 <span style="display:inline-block;width:6px;height:6px;border-radius:9999px;background:${isSelected ? '#38bdf8' : '#10b981'};"></span>
-                <span>${b.branchCode || b.name}</span>
+                <span>${safeCode}</span>
               </div>
               <div style="
                 width: 10px; height: 10px; border-radius: 9999px;
@@ -335,10 +347,10 @@ export const SatelitGeofenceMap: React.FC<SatelitGeofenceMapProps> = ({
           const popupContent = `
             <div style="font-family: system-ui, sans-serif; min-width: 190px; padding: 2px;">
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
-                <span style="font-family:monospace;font-size:10px;font-weight:800;background:#f1f5f9;color:#334155;padding:2px 6px;border-radius:4px;">${b.branchCode}</span>
+                <span style="font-family:monospace;font-size:10px;font-weight:800;background:#f1f5f9;color:#334155;padding:2px 6px;border-radius:4px;">${safeCode}</span>
                 <span style="font-size:10px;font-weight:700;color:#059669;background:#ecfdf5;padding:2px 6px;border-radius:9999px;">Aktif</span>
               </div>
-              <h4 style="margin:0 0 4px 0;font-size:13px;font-weight:800;color:#0f172a;">${b.name}</h4>
+              <h4 style="margin:0 0 4px 0;font-size:13px;font-weight:800;color:#0f172a;">${safeName}</h4>
               <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px;font-size:10px;">
                 <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
                   <span style="color:#64748b;">Radius Geofence:</span>
