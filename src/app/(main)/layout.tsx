@@ -469,6 +469,7 @@ export default function DashboardLayout({
                     {hasPermission('inventaris_mutasi') && <Link href="/inventaris/mutasi" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Mutasi Barang</Link>}
                     {hasPermission('inventaris_peminjaman') && <Link href="/inventaris/peminjaman" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Peminjaman Barang</Link>}
                     {hasPermission('inventaris_dispose') && <Link href="/inventaris/dispose" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Dispose Barang</Link>}
+                    {hasPermission('inventaris_view') && <Link href="/inventaris/maintenance" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Maintenance Aset</Link>}
                   </div>
                 </div>
               </div>
@@ -643,6 +644,14 @@ export default function DashboardLayout({
                           <span className="material-icons-round text-red-600 text-[32px]">delete_sweep</span>
                         </div>
                         <div className="text-center text-red-900 text-sm font-bold font-sans leading-5">Dispose Barang</div>
+                      </Link>
+                    )}
+                    {hasPermission('inventaris_view') && (
+                      <Link href="/inventaris/maintenance" onClick={() => setActiveSubmenu(null)} className="h-32 p-4 bg-teal-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-teal-200 flex flex-col justify-center items-center cursor-pointer hover:bg-teal-100 transition-colors text-inherit no-underline">
+                        <div className="pb-2 flex flex-col justify-start items-center">
+                          <span className="material-icons-round text-teal-600 text-[32px]">build</span>
+                        </div>
+                        <div className="text-center text-teal-900 text-sm font-bold font-sans leading-5">Maintenance Aset</div>
                       </Link>
                     )}
                     {hasPermission('inventaris_view') && (
