@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useLoader } from '@/components/ui/GlobalLoader';
 import JemaatPwaLayout from '@/components/layouts/JemaatPwaLayout';
 import AkunSayaModal from '@/components/ui/AkunSayaModal';
+import { useActiveSatelit } from '@/lib/activeSatelit';
 
 export default function DashboardLayout({
   children,
@@ -24,6 +25,8 @@ export default function DashboardLayout({
   const [isAkunSayaModalOpen, setIsAkunSayaModalOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
+  const { activeSatelitId, setActiveSatelit } = useActiveSatelit();
+  const [satelitOptions, setSatelitOptions] = useState<{ id: number; nama_satelit: string; kode_satelit?: string }[]>([]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -62,6 +65,19 @@ export default function DashboardLayout({
           const data = await res.json();
           setUserData(data);
           localStorage.setItem('gsja_user_data', JSON.stringify(data)); // Simpan ke brankas HP
+          const canSwitch = Boolean(data?.is_super_admin || data?.permissions?.includes('multi_satelit_view'));
+          if (canSwitch) {
+            fetch('/api/options?type=satelit')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((satJson) => {
+                if (satJson?.success && Array.isArray(satJson.data)) {
+                  setSatelitOptions(satJson.data);
+                }
+              })
+              .catch(() => {});
+          } else if (data?.satelit_id) {
+            setActiveSatelit(String(data.satelit_id));
+          }
         } else {
           router.push('/login');
         }
@@ -360,6 +376,7 @@ export default function DashboardLayout({
                         <Link href="/kas-bank/penerimaan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Penerimaan Kas/Bank</Link>
                         <Link href="/kas-bank/transfer" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Transfer Bank</Link>
                         <Link href="/kas-bank/rekonsiliasi" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Rekonsiliasi Bank</Link>
+                        <Link href="/buku-besar/vendor" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Master Vendor / Rekanan</Link>
                         <Link href="/buku-besar/realisasi-kegiatan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Realisasi Kegiatan (LPJ)</Link>
                       </>
                     )}
@@ -969,6 +986,12 @@ export default function DashboardLayout({
                           </div>
                           <div className="text-center text-rose-900 text-sm font-bold font-sans leading-5">Realisasi<br/>Kegiatan (LPJ)</div>
                         </Link>
+                        <Link href="/buku-besar/vendor" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-slate-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 flex flex-col justify-center items-center cursor-pointer hover:bg-slate-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-slate-600 text-[28px]">storefront</span>
+                          </div>
+                          <div className="text-center text-slate-900 text-sm font-bold font-sans leading-5">Master<br/>Vendor</div>
+                        </Link>
                       </>
                     )}
                     {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
@@ -1101,7 +1124,33 @@ export default function DashboardLayout({
                 </div>
               </div>
             </div>
-            <div className="flex justify-start items-center gap-4">
+            <div className="flex justify-start items-center gap-3">
+              {/* Odoo-style Active Satelit Switcher */}
+              {userData && (
+                (userData.is_super_admin || userData.permissions?.includes('multi_satelit_view')) ? (
+                  <div className="hidden sm:flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <span className="material-icons-round text-slate-500 text-[16px]">church</span>
+                    <select
+                      aria-label="Satelit Aktif"
+                      value={activeSatelitId}
+                      onChange={(e) => setActiveSatelit(e.target.value)}
+                      className="bg-transparent text-xs font-bold text-slate-700 outline-none cursor-pointer max-w-[140px]"
+                    >
+                      <option value="">Semua Satelit</option>
+                      {satelitOptions.map((s) => (
+                        <option key={s.id} value={String(s.id)}>
+                          {s.nama_satelit}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="hidden sm:flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700" title="Terkunci pada Satelit Anda">
+                    <span className="material-icons-round text-emerald-600 text-[15px]">lock</span>
+                    <span className="truncate max-w-[120px]">{userData.satelit_name || 'Satelit'}</span>
+                  </div>
+                )
+              )}
               <div ref={profileDropdownRef} className="flex justify-start items-center gap-3 cursor-pointer p-1 rounded-lg hover:bg-gray-50 transition-colors relative" onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}>
                 <div className="inline-flex flex-col justify-start items-start">
                   <div className="self-stretch flex flex-col justify-start items-end">
