@@ -835,6 +835,7 @@ export class InventarisWorkflowRepository {
   async createMaintenance(params: {
     barang_id: number;
     jenis_maintenance: 'Rutin' | 'Tidak Rutin' | 'Kendaraan';
+    jenis_pemeliharaan?: string | null;
     tanggal_mulai?: string | null;
     tanggal_selesai?: string | null;
     vendor_teknisi?: string | null;
@@ -844,6 +845,7 @@ export class InventarisWorkflowRepository {
     rincian_aktivitas?: any[];
     detail_kendaraan?: Record<string, any>;
     foto_bukti?: string | null;
+    status?: 'Draft' | 'Menunggu';
     dicatat_oleh: number;
   }): Promise<number> {
     const barangRes = await pool.query(
@@ -857,19 +859,22 @@ export class InventarisWorkflowRepository {
       throw new Error(`Barang "${barangRes.rows[0].nama}" sudah berstatus Disposed`);
     }
 
+    const targetStatus = params.status === 'Draft' ? 'Draft' : 'Menunggu';
+
     const insertRes = await pool.query(
       `INSERT INTO maintenance_barang (
-        barang_id, jenis_maintenance, tanggal_pengajuan, tanggal_mulai, tanggal_selesai,
+        barang_id, jenis_maintenance, jenis_pemeliharaan, tanggal_pengajuan, tanggal_mulai, tanggal_selesai,
         vendor_teknisi, estimasi_biaya, urgensi, deskripsi_masalah,
         rincian_aktivitas, detail_kendaraan, foto_bukti, status, dicatat_oleh
       ) VALUES (
-        $1, $2, CURRENT_DATE, $3::date, $4::date,
-        $5, $6, $7, $8,
-        $9::jsonb, $10::jsonb, $11, 'Menunggu', $12
+        $1, $2, $3, CURRENT_DATE, $4::date, $5::date,
+        $6, $7, $8, $9,
+        $10::jsonb, $11::jsonb, $12, $13, $14
       ) RETURNING id`,
       [
         params.barang_id,
         params.jenis_maintenance,
+        params.jenis_pemeliharaan?.trim() || null,
         params.tanggal_mulai || null,
         params.tanggal_selesai || null,
         params.vendor_teknisi?.trim() || null,
@@ -879,10 +884,90 @@ export class InventarisWorkflowRepository {
         JSON.stringify(params.rincian_aktivitas || []),
         JSON.stringify(params.detail_kendaraan || {}),
         params.foto_bukti?.trim() || null,
+        targetStatus,
         params.dicatat_oleh,
       ]
     );
     return insertRes.rows[0].id;
+  }
+
+  async updateMaintenance(
+    id: number,
+    params: {
+      barang_id: number;
+      jenis_maintenance: 'Rutin' | 'Tidak Rutin' | 'Kendaraan';
+      jenis_pemeliharaan?: string | null;
+      tanggal_mulai?: string | null;
+      tanggal_selesai?: string | null;
+      vendor_teknisi?: string | null;
+      estimasi_biaya?: number;
+      urgensi?: string | null;
+      deskripsi_masalah?: string | null;
+      rincian_aktivitas?: any[];
+      detail_kendaraan?: Record<string, any>;
+      foto_bukti?: string | null;
+      status?: 'Draft' | 'Menunggu';
+    }
+  ): Promise<{ id: number; status: string } | null> {
+    const existing = await pool.query(
+      `SELECT id, status FROM maintenance_barang WHERE id = $1`,
+      [id]
+    );
+    if (existing.rows.length === 0) return null;
+    if (!['Draft', 'Menunggu'].includes(existing.rows[0].status)) {
+      throw new Error(`Data maintenance berstatus "${existing.rows[0].status}" tidak bisa diedit lagi`);
+    }
+
+    const targetStatus = params.status === 'Draft' ? 'Draft' : 'Menunggu';
+    const res = await pool.query(
+      `UPDATE maintenance_barang
+       SET barang_id = $1,
+           jenis_maintenance = $2,
+           jenis_pemeliharaan = $3,
+           tanggal_mulai = $4::date,
+           tanggal_selesai = $5::date,
+           vendor_teknisi = $6,
+           estimasi_biaya = $7,
+           urgensi = $8,
+           deskripsi_masalah = $9,
+           rincian_aktivitas = $10::jsonb,
+           detail_kendaraan = $11::jsonb,
+           foto_bukti = COALESCE($12, foto_bukti),
+           status = $13,
+           updated_at = NOW()
+       WHERE id = $14
+       RETURNING id, status`,
+      [
+        params.barang_id,
+        params.jenis_maintenance,
+        params.jenis_pemeliharaan?.trim() || null,
+        params.tanggal_mulai || null,
+        params.tanggal_selesai || null,
+        params.vendor_teknisi?.trim() || null,
+        params.estimasi_biaya ?? 0,
+        params.urgensi?.trim() || null,
+        params.deskripsi_masalah?.trim() || null,
+        JSON.stringify(params.rincian_aktivitas || []),
+        JSON.stringify(params.detail_kendaraan || {}),
+        params.foto_bukti?.trim() || null,
+        targetStatus,
+        id,
+      ]
+    );
+    return res.rows[0] || null;
+  }
+
+  async deleteMaintenance(id: number): Promise<{ id: number; foto_bukti: string | null } | null> {
+    const existing = await pool.query(
+      `SELECT id, status, foto_bukti FROM maintenance_barang WHERE id = $1`,
+      [id]
+    );
+    if (existing.rows.length === 0) return null;
+    if (!['Draft', 'Menunggu'].includes(existing.rows[0].status)) {
+      throw new Error(`Data maintenance berstatus "${existing.rows[0].status}" tidak bisa dihapus`);
+    }
+    await pool.query(`DELETE FROM maintenance_barang WHERE id = $1`, [id]);
+    return { id, foto_bukti: existing.rows[0].foto_bukti || null };
   }
 
   async decideMaintenance(
