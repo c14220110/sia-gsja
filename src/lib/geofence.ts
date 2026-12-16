@@ -93,3 +93,43 @@ export function findNearestSatelit(
     isWithinRadius: false,
   };
 }
+
+export interface GpsIntegrityResult {
+  isValid: boolean;
+  reason?: string;
+}
+
+/**
+ * Validates GPS coordinates and natural accuracy (> 0) to reject synthetic fake-GPS readings.
+ */
+export function validateGpsIntegrity(
+  lat: number,
+  lng: number,
+  accuracy?: number | null
+): GpsIntegrityResult {
+  if (
+    typeof lat !== 'number' ||
+    typeof lng !== 'number' ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return { isValid: false, reason: 'Koordinat GPS di luar rentang bumi yang valid.' };
+  }
+
+  if (typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy === 0) {
+    return {
+      isValid: false,
+      reason: 'Data akurasi GPS tidak wajar (0 meter, terindikasi Fake GPS). Segarkan GPS perangkat Anda.',
+    };
+  }
+
+  if (typeof accuracy === 'number' && (!Number.isFinite(accuracy) || accuracy < 0)) {
+    return { isValid: false, reason: 'Data akurasi GPS tidak valid.' };
+  }
+
+  return { isValid: true };
+}

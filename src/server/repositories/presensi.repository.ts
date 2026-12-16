@@ -1,6 +1,14 @@
 import pool from '@/lib/db';
 import type { SatelitGeofence } from '@/lib/geofence';
 
+export type PresensiLokasiMode = 'ALL_SATELIT' | 'SELECTED_SATELIT' | 'WFH';
+
+export interface PresensiSettings {
+  face_match_threshold: number;
+  anti_fake_gps_enabled: boolean;
+  late_cutoff_time: string;
+}
+
 export interface PegawaiPresensiProfile {
   id: number;
   id_pegawai: string;
@@ -13,6 +21,26 @@ export interface PegawaiPresensiProfile {
   face_descriptor: number[] | null;
   face_photo_url: string | null;
   face_enrolled_at: string | null;
+  presensi_lokasi_mode: PresensiLokasiMode;
+  presensi_allowed_satelit_ids: number[];
+}
+
+export interface PegawaiPresensiSetupRow {
+  id: number;
+  id_pegawai: string;
+  nama_lengkap: string;
+  satelit_id: number | null;
+  nama_satelit: string | null;
+  nama_jabatan: string | null;
+  jemaat_id: number | null;
+  user_id: number | null;
+  no_hp: string | null;
+  email: string | null;
+  face_photo_url: string | null;
+  face_enrolled_at: string | null;
+  has_face_descriptor: boolean;
+  presensi_lokasi_mode: PresensiLokasiMode;
+  presensi_allowed_satelit_ids: number[];
 }
 
 export interface PresensiRecord {
@@ -81,7 +109,9 @@ export class PresensiRepository {
         d.nama_departemen,
         p.face_descriptor,
         p.face_photo_url,
-        p.face_enrolled_at
+        p.face_enrolled_at,
+        COALESCE(p.presensi_lokasi_mode, 'ALL_SATELIT') AS presensi_lokasi_mode,
+        COALESCE(p.presensi_allowed_satelit_ids, '{}'::int[]) AS presensi_allowed_satelit_ids
       FROM public.pegawai p
       LEFT JOIN public.satelit s ON s.id = p.satelit_id
       LEFT JOIN public.jabatan_pegawai_master jp ON jp.id = p.jabatan_pegawai_id
@@ -115,7 +145,9 @@ export class PresensiRepository {
         d.nama_departemen,
         p.face_descriptor,
         p.face_photo_url,
-        p.face_enrolled_at
+        p.face_enrolled_at,
+        COALESCE(p.presensi_lokasi_mode, 'ALL_SATELIT') AS presensi_lokasi_mode,
+        COALESCE(p.presensi_allowed_satelit_ids, '{}'::int[]) AS presensi_allowed_satelit_ids
       FROM public.pegawai p
       LEFT JOIN public.satelit s ON s.id = p.satelit_id
       LEFT JOIN public.jabatan_pegawai_master jp ON jp.id = p.jabatan_pegawai_id
@@ -155,21 +187,137 @@ export class PresensiRepository {
     return res.rows[0] || null;
   }
 
-  async saveFaceEnrollment(pegawaiId: number, descriptor: number[], photoUrl: string): Promise<void> {
+  async saveFaceEnrollment(
+    pegawaiId: number,
+    descriptor: number[],
+    photoUrl: string
+  ): Promise<{ previousPhotoUrl: string | null }> {
+    const prevRes = await pool.query(
+      `SELECT face_photo_url FROM public.pegawai WHERE id = $1 LIMIT 1`,
+      [pegawaiId]
+    );
+    const previousPhotoUrl: string | null = prevRes.rows[0]?.face_photo_url || null;
     await pool.query(
       `UPDATE public.pegawai
        SET face_descriptor = $1::jsonb, face_photo_url = $2, face_enrolled_at = NOW(), updated_at = NOW()
        WHERE id = $3`,
       [JSON.stringify(descriptor), photoUrl, pegawaiId]
     );
+    return { previousPhotoUrl };
   }
 
-  async resetFaceEnrollment(pegawaiId: number): Promise<void> {
+  async resetFaceEnrollment(pegawaiId: number): Promise<{ previousPhotoUrl: string | null }> {
+    const prevRes = await pool.query(
+      `SELECT face_photo_url FROM public.pegawai WHERE id = $1 LIMIT 1`,
+      [pegawaiId]
+    );
+    const previousPhotoUrl: string | null = prevRes.rows[0]?.face_photo_url || null;
     await pool.query(
       `UPDATE public.pegawai
        SET face_descriptor = NULL, face_photo_url = NULL, face_enrolled_at = NULL, updated_at = NOW()
        WHERE id = $1`,
       [pegawaiId]
+    );
+    return { previousPhotoUrl };
+  }
+
+  async getPresensiSettings(): Promise<PresensiSettings> {
+    try {
+      const res = await pool.query(
+        `SELECT face_match_threshold, anti_fake_gps_enabled, late_cutoff_time
+         FROM public.presensi_settings
+         WHERE id = 1
+         LIMIT 1`
+      );
+      if (res.rows[0]) {
+        return {
+          face_match_threshold: Number(res.rows[0].face_match_threshold ?? 0.4),
+          anti_fake_gps_enabled: Boolean(res.rows[0].anti_fake_gps_enabled ?? true),
+          late_cutoff_time: String(res.rows[0].late_cutoff_time || '08:15'),
+        };
+      }
+    } catch {
+      // Fallback jika tabel belum dibuat
+    }
+    return {
+      face_match_threshold: 0.4,
+      anti_fake_gps_enabled: true,
+      late_cutoff_time: '08:15',
+    };
+  }
+
+  async updatePresensiSettings(params: {
+    faceMatchThreshold: number;
+    antiFakeGpsEnabled: boolean;
+    lateCutoffTime: string;
+    actorUserId: number;
+  }): Promise<PresensiSettings> {
+    const res = await pool.query(
+      `INSERT INTO public.presensi_settings
+         (id, face_match_threshold, anti_fake_gps_enabled, late_cutoff_time, updated_at, updated_by)
+       VALUES (1, $1, $2, $3, NOW(), $4)
+       ON CONFLICT (id) DO UPDATE SET
+         face_match_threshold = EXCLUDED.face_match_threshold,
+         anti_fake_gps_enabled = EXCLUDED.anti_fake_gps_enabled,
+         late_cutoff_time = EXCLUDED.late_cutoff_time,
+         updated_at = NOW(),
+         updated_by = EXCLUDED.updated_by
+       RETURNING face_match_threshold, anti_fake_gps_enabled, late_cutoff_time`,
+      [params.faceMatchThreshold, params.antiFakeGpsEnabled, params.lateCutoffTime, params.actorUserId]
+    );
+    return {
+      face_match_threshold: Number(res.rows[0].face_match_threshold),
+      anti_fake_gps_enabled: Boolean(res.rows[0].anti_fake_gps_enabled),
+      late_cutoff_time: String(res.rows[0].late_cutoff_time),
+    };
+  }
+
+  async listEmployeesForPresensiSetup(): Promise<PegawaiPresensiSetupRow[]> {
+    const res = await pool.query(`
+      SELECT
+        p.id,
+        p.id_pegawai,
+        p.nama_lengkap,
+        p.satelit_id,
+        s.nama_satelit,
+        jp.nama_jabatan,
+        p.jemaat_id,
+        COALESCE(
+          p.user_id,
+          (SELECT u.id FROM public.pengguna u
+           WHERE (p.jemaat_id IS NOT NULL AND u.jemaat_id = p.jemaat_id)
+              OR (p.email_pribadi IS NOT NULL AND p.email_pribadi <> '' AND LOWER(u.email) = LOWER(p.email_pribadi))
+              OR (p.no_hp IS NOT NULL AND p.no_hp <> '' AND u.no_hp = p.no_hp)
+           LIMIT 1)
+        ) AS user_id,
+        p.no_hp,
+        p.email_pribadi AS email,
+        p.face_photo_url,
+        p.face_enrolled_at,
+        (p.face_descriptor IS NOT NULL AND jsonb_typeof(p.face_descriptor) = 'array' AND jsonb_array_length(p.face_descriptor) = 1024) AS has_face_descriptor,
+        COALESCE(p.presensi_lokasi_mode, 'ALL_SATELIT') AS presensi_lokasi_mode,
+        COALESCE(p.presensi_allowed_satelit_ids, '{}'::int[]) AS presensi_allowed_satelit_ids
+      FROM public.pegawai p
+      LEFT JOIN public.satelit s ON s.id = p.satelit_id
+      LEFT JOIN public.jabatan_pegawai_master jp ON jp.id = p.jabatan_pegawai_id
+      WHERE UPPER(p.status_pegawai) = 'AKTIF'
+      ORDER BY p.nama_lengkap ASC
+    `);
+    return res.rows;
+  }
+
+  async updateEmployeeLocationPolicy(
+    pegawaiId: number,
+    mode: PresensiLokasiMode,
+    allowedSatelitIds: number[]
+  ): Promise<void> {
+    await pool.query(
+      `UPDATE public.pegawai
+       SET presensi_lokasi_mode = $1,
+           presensi_allowed_satelit_ids = $2::int[],
+           updated_at = NOW()
+       WHERE id = $3`,
+      [mode, allowedSatelitIds, pegawaiId]
     );
   }
 
@@ -204,7 +352,7 @@ export class PresensiRepository {
     lng: number;
     accuracy: number;
     distanceMeters: number;
-    satelitId: number;
+    satelitId: number | null;
     photoUrl: string;
     faceScore: number;
     status: 'TEPAT_WAKTU' | 'TERLAMBAT';
@@ -655,7 +803,7 @@ export class PresensiRepository {
     actorUserId: number;
     actorName: string;
     reason?: string;
-  }): Promise<boolean> {
+  }): Promise<{ deleted: boolean; checkInPhotoUrl: string | null; checkOutPhotoUrl: string | null }> {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -667,7 +815,7 @@ export class PresensiRepository {
       const existing = existingRes.rows[0];
       if (!existing) {
         await client.query('ROLLBACK');
-        return false;
+        return { deleted: false, checkInPhotoUrl: null, checkOutPhotoUrl: null };
       }
 
       const fmtIso = (v: any) =>
@@ -696,7 +844,11 @@ export class PresensiRepository {
       );
 
       await client.query('COMMIT');
-      return true;
+      return {
+        deleted: true,
+        checkInPhotoUrl: existing.check_in_photo_url || null,
+        checkOutPhotoUrl: existing.check_out_photo_url || null,
+      };
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;

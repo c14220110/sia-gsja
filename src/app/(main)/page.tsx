@@ -1788,7 +1788,7 @@ export default function DashboardHome() {
             { perm: 'pelayan_view',          href: '/pelayan',          icon: 'volunteer_activism', label: 'Pelayan',    color: 'from-violet-500 to-purple-600' },
             { perm: 'pengurus_view',         href: '/pengurus',         icon: 'manage_accounts',label: 'Pengurus',       color: 'from-orange-500 to-amber-600' },
             { perm: 'anggaran_view',         href: '/anggaran/rancangan', icon: 'request_quote',label: 'Anggaran',       color: 'from-emerald-500 to-green-600' },
-            { perm: 'buku_besar_view',       href: '/buku-besar',       icon: 'menu_book',      label: 'Buku Besar',     color: 'from-cyan-500 to-sky-600' },
+            { perm: 'buku_besar_view',       href: '/buku-besar/jurnal', icon: 'menu_book',     label: 'Buku Besar',     color: 'from-cyan-500 to-sky-600' },
             { perm: 'pegawai_view',          href: '/pegawai',          icon: 'badge',          label: 'Pegawai',        color: 'from-rose-500 to-pink-600' },
             { perm: 'kegiatan_pastoral_view',href: '/kegiatan/pastoral',icon: 'support_agent', label: 'Pastoral',       color: 'from-amber-500 to-yellow-500' },
           ].filter(item => {

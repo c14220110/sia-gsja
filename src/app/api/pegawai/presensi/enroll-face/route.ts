@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { PresensiRepository } from '@/server/repositories/presensi.repository';
 import { resolvePegawaiForCaller } from '@/server/utils/resolvePegawaiCaller';
-import { uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
+import { deletePresensiR2Object, uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
 
 const presensiRepository = new PresensiRepository();
 
@@ -35,7 +35,14 @@ export async function POST(request: NextRequest) {
     }
 
     const photoUrl = await uploadBase64ImageToR2(photoBase64, 'enroll');
-    await presensiRepository.saveFaceEnrollment(pegawai.id, descriptor.map(Number), photoUrl);
+    const { previousPhotoUrl } = await presensiRepository.saveFaceEnrollment(
+      pegawai.id,
+      descriptor.map(Number),
+      photoUrl
+    );
+    if (previousPhotoUrl && previousPhotoUrl !== photoUrl) {
+      await deletePresensiR2Object(previousPhotoUrl);
+    }
 
     return NextResponse.json({
       success: true,

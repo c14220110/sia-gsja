@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { PresensiRepository } from '@/server/repositories/presensi.repository';
 import { resolvePegawaiForCaller } from '@/server/utils/resolvePegawaiCaller';
-import { findNearestSatelit } from '@/lib/geofence';
+import { findNearestSatelit, validateGpsIntegrity } from '@/lib/geofence';
 import { compareFaceEmbeddings } from '@/lib/faceCompare';
 import { evaluateCheckInStatus, getTodayWibDateString } from '@/lib/presensiTime';
 import { uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
 
 const presensiRepository = new PresensiRepository();
-const FACE_MATCH_THRESHOLD = 0.5;
 
 export async function POST(request: NextRequest) {
   const caller = getCallerFromRequest(request);
@@ -48,9 +47,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Anda sudah melakukan Check-In hari ini.' }, { status: 409 });
     }
 
+    const settings = await presensiRepository.getPresensiSettings();
+    if (settings.anti_fake_gps_enabled) {
+      const gpsCheck = validateGpsIntegrity(lat, lng, typeof accuracy === 'number' ? accuracy : null);
+      if (!gpsCheck.isValid) {
+        return NextResponse.json(
+          { success: false, message: gpsCheck.reason || 'Validasi integritas GPS gagal.' },
+          { status: 400 }
+        );
+      }
+    }
+
     const satelits = await presensiRepository.listActiveSatelit();
-    const geo = findNearestSatelit(lat, lng, satelits);
-    if (!geo.satelit || !geo.isWithinRadius) {
+    const lokasiMode = pegawai.presensi_lokasi_mode || 'ALL_SATELIT';
+    let targetSatelits = satelits;
+    if (lokasiMode === 'SELECTED_SATELIT') {
+      const allowedIds = Array.isArray(pegawai.presensi_allowed_satelit_ids) && pegawai.presensi_allowed_satelit_ids.length > 0
+        ? pegawai.presensi_allowed_satelit_ids
+        : pegawai.satelit_id
+          ? [pegawai.satelit_id]
+          : [];
+      targetSatelits = satelits.filter((s) => allowedIds.includes(s.id));
+    }
+
+    const geo = findNearestSatelit(lat, lng, targetSatelits);
+    if (lokasiMode !== 'WFH' && (!geo.satelit || !geo.isWithinRadius)) {
       const targetName = geo.satelit ? geo.satelit.nama_satelit : 'Kantor Gereja';
       const distLabel = Number.isFinite(geo.distanceMeters) ? `${geo.distanceMeters} m` : 'tidak diketahui';
       return NextResponse.json(
@@ -63,18 +84,22 @@ export async function POST(request: NextRequest) {
     }
 
     const { similarity } = compareFaceEmbeddings(pegawai.face_descriptor, descriptor.map(Number));
-    if (similarity < FACE_MATCH_THRESHOLD) {
+    const minThreshold = Number(settings.face_match_threshold ?? 0.4);
+    if (similarity < minThreshold) {
       return NextResponse.json(
         {
           success: false,
-          message: `Verifikasi wajah gagal (${Math.round(similarity * 100)}% cocok). Pastikan pencahayaan cukup dan hadap langsung ke kamera.`,
+          message: `Verifikasi wajah gagal (${Math.round(similarity * 100)}% cocok, minimal ${Math.round(minThreshold * 100)}%). Pastikan pencahayaan cukup dan hadap langsung ke kamera.`,
         },
         { status: 400 }
       );
     }
 
     const photoUrl = await uploadBase64ImageToR2(photoBase64, 'selfies');
-    const status = evaluateCheckInStatus(new Date());
+    const status = evaluateCheckInStatus(new Date(), settings.late_cutoff_time);
+    const resolvedSatelitId = geo.satelit?.id ?? pegawai.satelit_id ?? null;
+    const resolvedSatelitName = lokasiMode === 'WFH' ? 'WFH / Bebas Lokasi' : (geo.satelit?.nama_satelit || 'Kantor Gereja');
+    const resolvedDistance = Number.isFinite(geo.distanceMeters) ? geo.distanceMeters : 0;
 
     const record = await presensiRepository.recordCheckIn({
       pegawaiId: pegawai.id,
@@ -82,8 +107,8 @@ export async function POST(request: NextRequest) {
       lat,
       lng,
       accuracy: Number(accuracy) || 15,
-      distanceMeters: geo.distanceMeters,
-      satelitId: geo.satelit.id,
+      distanceMeters: resolvedDistance,
+      satelitId: resolvedSatelitId,
       photoUrl,
       faceScore: similarity,
       status,
@@ -91,8 +116,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      data: { ...record, check_in_satelit_nama: geo.satelit.nama_satelit },
-      message: `Check-In berhasil di ${geo.satelit.nama_satelit} (${status === 'TEPAT_WAKTU' ? 'Tepat Waktu' : 'Terlambat'}).`,
+      data: { ...record, check_in_satelit_nama: resolvedSatelitName },
+      message: `Check-In berhasil di ${resolvedSatelitName} (${status === 'TEPAT_WAKTU' ? 'Tepat Waktu' : 'Terlambat'}).`,
     });
   } catch (error) {
     console.error('[PresensiCheckIn] POST error:', error);

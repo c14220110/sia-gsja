@@ -3,11 +3,11 @@ import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { PresensiRepository } from '@/server/repositories/presensi.repository';
 import { resolvePegawaiForCaller } from '@/server/utils/resolvePegawaiCaller';
 import { compareFaceEmbeddings } from '@/lib/faceCompare';
+import { validateGpsIntegrity } from '@/lib/geofence';
 import { getTodayWibDateString } from '@/lib/presensiTime';
 import { uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
 
 const presensiRepository = new PresensiRepository();
-const FACE_MATCH_THRESHOLD = 0.5;
 
 export async function POST(request: NextRequest) {
   const caller = getCallerFromRequest(request);
@@ -47,12 +47,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Anda sudah Check-Out hari ini.' }, { status: 409 });
     }
 
+    const settings = await presensiRepository.getPresensiSettings();
+    if (settings.anti_fake_gps_enabled) {
+      const gpsCheck = validateGpsIntegrity(lat, lng, typeof accuracy === 'number' ? accuracy : null);
+      if (!gpsCheck.isValid) {
+        return NextResponse.json(
+          { success: false, message: gpsCheck.reason || 'Validasi integritas GPS gagal.' },
+          { status: 400 }
+        );
+      }
+    }
+
     const { similarity } = compareFaceEmbeddings(pegawai.face_descriptor, descriptor.map(Number));
-    if (similarity < FACE_MATCH_THRESHOLD) {
+    const minThreshold = Number(settings.face_match_threshold ?? 0.4);
+    if (similarity < minThreshold) {
       return NextResponse.json(
         {
           success: false,
-          message: `Verifikasi wajah gagal (${Math.round(similarity * 100)}% cocok). Hadap langsung ke kamera.`,
+          message: `Verifikasi wajah gagal (${Math.round(similarity * 100)}% cocok, minimal ${Math.round(minThreshold * 100)}%). Hadap langsung ke kamera.`,
         },
         { status: 400 }
       );

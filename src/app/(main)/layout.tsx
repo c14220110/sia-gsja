@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useLoader } from '@/components/ui/GlobalLoader';
 import JemaatPwaLayout from '@/components/layouts/JemaatPwaLayout';
 import AkunSayaModal from '@/components/ui/AkunSayaModal';
+import { useActiveSatelit } from '@/lib/activeSatelit';
 
 export default function DashboardLayout({
   children,
@@ -24,6 +25,8 @@ export default function DashboardLayout({
   const [isAkunSayaModalOpen, setIsAkunSayaModalOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
+  const { activeSatelitId, setActiveSatelit } = useActiveSatelit();
+  const [satelitOptions, setSatelitOptions] = useState<{ id: number; nama_satelit: string; kode_satelit?: string }[]>([]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -62,6 +65,19 @@ export default function DashboardLayout({
           const data = await res.json();
           setUserData(data);
           localStorage.setItem('gsja_user_data', JSON.stringify(data)); // Simpan ke brankas HP
+          const canSwitch = Boolean(data?.is_super_admin || data?.permissions?.includes('multi_satelit_view'));
+          if (canSwitch) {
+            fetch('/api/options?type=satelit')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((satJson) => {
+                if (satJson?.success && Array.isArray(satJson.data)) {
+                  setSatelitOptions(satJson.data);
+                }
+              })
+              .catch(() => {});
+          } else if (data?.satelit_id) {
+            setActiveSatelit(String(data.satelit_id));
+          }
         } else {
           router.push('/login');
         }
@@ -117,6 +133,11 @@ export default function DashboardLayout({
   // Info: Dulu hak akses Sekretaris Satelit diatur pake isSekretarisSatelit kaku.
   // Now fully driven by hasPermission() on each menu section — no hardcoded role_id needed.
 
+  const isBukuBesarActive =
+    pathname.includes('/buku-besar') ||
+    pathname.includes('/kas-bank') ||
+    pathname.includes('/laporan-keuangan');
+
   let topbarTitle = 'Dashboard Utama';
   let topbarIcon  = 'dashboard';
 
@@ -142,9 +163,12 @@ export default function DashboardLayout({
   } else if (pathname.includes('/pegawai')) {
     topbarTitle = 'Manajemen Pegawai (HRD)';
     topbarIcon  = 'badge';
-  } else if (pathname.includes('/buku-besar')) {
+  } else if (pathname.includes('/buku-besar') || pathname.includes('/kas-bank')) {
     topbarTitle = 'Buku Besar & Keuangan';
     topbarIcon  = 'menu_book';
+  } else if (pathname.includes('/laporan-keuangan')) {
+    topbarTitle = 'Laporan Keuangan';
+    topbarIcon  = 'assessment';
   } else if (pathname.includes('/anggaran')) {
     topbarTitle = 'Anggaran & Plotting';
     topbarIcon  = 'request_quote';
@@ -215,7 +239,7 @@ export default function DashboardLayout({
           {/* Normal Admin Menus */}
           {userData?.role_name?.toLowerCase() !== 'jemaat' && (
             <nav className="flex-1 w-full overflow-y-auto overflow-x-hidden p-4 pb-20 flex flex-col justify-start items-start gap-2 scrollbar-hide">
-              <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)} className="w-full px-4 py-3 rounded-lg flex justify-start items-center gap-4 hover:bg-white/5 cursor-pointer text-inherit no-underline">
+              <Link href="/" onClick={() => setIsMobileMenuOpen(false)} className="w-full px-4 py-3 rounded-lg flex justify-start items-center gap-4 hover:bg-white/5 cursor-pointer text-inherit no-underline">
                 <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
                   <span className="material-icons-round text-slate-200 text-[20px]">dashboard</span>
                 </div>
@@ -318,20 +342,22 @@ export default function DashboardLayout({
               </div>
               )}
 
-              {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage')) && (
+              {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
               <div className="w-full">
                 <div 
-                  className="w-full px-4 py-3 rounded-lg flex justify-between items-center hover:bg-white/5 cursor-pointer"
+                  className={`w-full px-4 py-3 rounded-lg flex justify-between items-center cursor-pointer transition-colors ${
+                    isBukuBesarActive ? 'bg-white/10' : 'hover:bg-white/5'
+                  }`}
                   onMouseEnter={(e) => handleMouseEnterMenu('buku_besar', e)}
                   onMouseLeave={handleMouseLeaveMenu}
                   onClick={() => toggleMobileMenu('buku_besar')}
                 >
                   <div className="flex justify-start items-center gap-4">
                     <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
-                      <span className="material-icons-round text-slate-300 text-[20px]">menu_book</span>
+                      <span className={`material-icons-round text-[20px] ${isBukuBesarActive ? 'text-white' : 'text-slate-300'}`}>menu_book</span>
                     </div>
                     <div className="flex flex-col justify-start items-start opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 w-auto md:w-0 md:group-hover:w-auto overflow-hidden whitespace-nowrap">
-                      <div className="h-5 justify-center text-slate-200 text-sm font-medium font-sans leading-5 pr-4">Buku Besar</div>
+                      <div className={`h-5 justify-center text-sm font-sans leading-5 pr-4 ${isBukuBesarActive ? 'text-white font-semibold' : 'text-slate-200 font-medium'}`}>Buku Besar</div>
                     </div>
                   </div>
                   <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-300">
@@ -339,12 +365,24 @@ export default function DashboardLayout({
                   </div>
                 </div>
                 {/* Mobile Accordion */}
-                <div className={`md:hidden overflow-hidden transition-all duration-300 ${mobileExpandedMenus['buku_besar'] ? 'max-h-96 opacity-100 mt-2' : 'max-h-0 opacity-0'}`}>
-                  <div className="pl-14 pr-4 py-2 flex flex-col gap-4">
+                <div className={`md:hidden overflow-hidden transition-all duration-300 ${mobileExpandedMenus['buku_besar'] ? 'max-h-[520px] opacity-100 mt-2' : 'max-h-0 opacity-0'}`}>
+                  <div className="pl-14 pr-4 py-2 flex flex-col gap-3">
                     {hasPermission('buku_besar_view') && <Link href="/buku-besar/coa" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Akun Perkiraan (COA)</Link>}
                     {hasPermission('buku_besar_manage') && <Link href="/buku-besar/jurnal" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Jurnal Umum</Link>}
                     {hasPermission('penggajian_manage') && <Link href="/buku-besar/gaji" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Pencatatan Gaji</Link>}
-                    <Link href="/buku-besar/realisasi-kegiatan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Realisasi Kegiatan (LPJ)</Link>
+                    {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage')) && (
+                      <>
+                        <Link href="/kas-bank/pembayaran" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Pembayaran Kas/Bank</Link>
+                        <Link href="/kas-bank/penerimaan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Penerimaan Kas/Bank</Link>
+                        <Link href="/kas-bank/transfer" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Transfer Bank</Link>
+                        <Link href="/kas-bank/rekonsiliasi" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Rekonsiliasi Bank</Link>
+                        <Link href="/buku-besar/vendor" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Master Vendor / Rekanan</Link>
+                        <Link href="/buku-besar/realisasi-kegiatan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Realisasi Kegiatan (LPJ)</Link>
+                      </>
+                    )}
+                    {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
+                      <Link href="/laporan-keuangan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Laporan Keuangan</Link>
+                    )}
                   </div>
                 </div>
               </div>
@@ -375,7 +413,7 @@ export default function DashboardLayout({
                     <div className="pl-14 pr-4 py-2 flex flex-col gap-4">
                       {(hasPermission('presensi_monitoring_view') || hasPermission('presensi_monitoring_manage')) && <Link href="/pegawai/presensi/monitoring" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Monitoring Presensi</Link>}
                       {hasPermission('pegawai_view') && <Link href="/pegawai" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Data Pegawai</Link>}
-                      {hasPermission('pegawai_approval') && <Link href="/pegawai/permohonan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Permohonan</Link>}
+                      {(hasPermission('pegawai_approval') || hasPermission('pegawai_view')) && <Link href="/pegawai/permohonan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Permohonan Cuti</Link>}
                       {hasPermission('penggajian_manage') && <Link href="/pegawai/penggajian" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Penggajian</Link>}
                     </div>
                   </div>
@@ -469,6 +507,7 @@ export default function DashboardLayout({
                     {hasPermission('inventaris_mutasi') && <Link href="/inventaris/mutasi" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Mutasi Barang</Link>}
                     {hasPermission('inventaris_peminjaman') && <Link href="/inventaris/peminjaman" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Peminjaman Barang</Link>}
                     {hasPermission('inventaris_dispose') && <Link href="/inventaris/dispose" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Dispose Barang</Link>}
+                    {hasPermission('inventaris_view') && <Link href="/inventaris/maintenance" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Maintenance Aset</Link>}
                   </div>
                 </div>
               </div>
@@ -494,7 +533,7 @@ export default function DashboardLayout({
           {/* Jemaat Menus */}
           {userData?.role_name?.toLowerCase() === 'jemaat' && (
             <nav className="flex-1 w-full overflow-y-auto overflow-x-hidden p-4 pb-20 flex flex-col justify-start items-start gap-2 scrollbar-hide">
-              <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)} className="w-full block text-inherit no-underline">
+              <Link href="/" onClick={() => setIsMobileMenuOpen(false)} className="w-full block text-inherit no-underline">
                 <div className="w-full px-4 py-3 rounded-lg flex justify-start items-center gap-4 hover:bg-white/5 cursor-pointer">
                   <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
                     <span className="material-icons-round text-slate-200 text-[20px]">dashboard</span>
@@ -643,6 +682,14 @@ export default function DashboardLayout({
                           <span className="material-icons-round text-red-600 text-[32px]">delete_sweep</span>
                         </div>
                         <div className="text-center text-red-900 text-sm font-bold font-sans leading-5">Dispose Barang</div>
+                      </Link>
+                    )}
+                    {hasPermission('inventaris_view') && (
+                      <Link href="/inventaris/maintenance" onClick={() => setActiveSubmenu(null)} className="h-32 p-4 bg-teal-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-teal-200 flex flex-col justify-center items-center cursor-pointer hover:bg-teal-100 transition-colors text-inherit no-underline">
+                        <div className="pb-2 flex flex-col justify-start items-center">
+                          <span className="material-icons-round text-teal-600 text-[32px]">build</span>
+                        </div>
+                        <div className="text-center text-teal-900 text-sm font-bold font-sans leading-5">Maintenance Aset</div>
                       </Link>
                     )}
                     {hasPermission('inventaris_view') && (
@@ -804,12 +851,12 @@ export default function DashboardLayout({
                       <div className="text-center text-teal-900 text-sm font-bold font-sans leading-5">Data<br/>Pegawai</div>
                     </Link>
                     )}
-                    {hasPermission('pegawai_approval') && (
+                    {(hasPermission('pegawai_approval') || hasPermission('pegawai_view')) && (
                     <Link href="/pegawai/permohonan" onClick={() => setActiveSubmenu(null)} className="h-28 p-4 bg-orange-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-orange-200 flex flex-col justify-center items-center cursor-pointer hover:bg-orange-100 transition-colors block text-inherit no-underline">
                       <div className="pb-1.5 flex flex-col justify-start items-center">
                         <span className="material-icons-round text-orange-600 text-[28px]">assignment_turned_in</span>
                       </div>
-                      <div className="text-center text-orange-900 text-sm font-bold font-sans leading-5">Permohonan<br/>& Approval</div>
+                      <div className="text-center text-orange-900 text-sm font-bold font-sans leading-5">Permohonan Cuti<br/>&amp; Approval</div>
                     </Link>
                     )}
                     {hasPermission('penggajian_manage') && (
@@ -878,45 +925,83 @@ export default function DashboardLayout({
                 onMouseEnter={() => { if (submenuTimeout.current) clearTimeout(submenuTimeout.current) }}
                 onMouseLeave={handleMouseLeaveMenu}
               >
-                <div className="w-[500px] p-6 bg-white rounded-xl outline outline-1 outline-offset-[-1px] outline-slate-200 shadow-2xl flex flex-col justify-start items-start gap-4">
+                <div className="w-[540px] max-h-[85vh] overflow-y-auto p-6 bg-white rounded-xl outline outline-1 outline-offset-[-1px] outline-slate-200 shadow-2xl flex flex-col justify-start items-start gap-4">
                   <div className="self-stretch pb-2 border-b border-slate-100 flex flex-col justify-start items-start">
-                    <div className="justify-center text-slate-800 text-lg font-bold font-sans leading-7">Buku Besar</div>
+                    <div className="justify-center text-slate-800 text-lg font-bold font-sans leading-7">Buku Besar &amp; Keuangan</div>
                   </div>
-                  {/* Row 1: 3 cards */}
-                  <div className="self-stretch flex justify-between items-start gap-4">
+                  <div className="self-stretch grid grid-cols-3 gap-3">
                     {hasPermission('buku_besar_view') && (
-                      <Link href="/buku-besar/coa" onClick={() => setActiveSubmenu(null)} className="flex-1 h-32 p-4 bg-indigo-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-indigo-200 flex flex-col justify-center items-center cursor-pointer hover:bg-indigo-100 transition-colors block text-inherit no-underline">
-                        <div className="pb-2 flex flex-col justify-start items-center">
-                          <span className="material-icons-round text-indigo-600 text-[32px]">account_tree</span>
+                      <Link href="/buku-besar/coa" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-indigo-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-indigo-200 flex flex-col justify-center items-center cursor-pointer hover:bg-indigo-100 transition-colors block text-inherit no-underline">
+                        <div className="pb-1.5 flex flex-col justify-start items-center">
+                          <span className="material-icons-round text-indigo-600 text-[28px]">account_tree</span>
                         </div>
                         <div className="text-center text-indigo-900 text-sm font-bold font-sans leading-5">Akun Perkiraan<br/>(COA)</div>
                       </Link>
                     )}
                     {hasPermission('buku_besar_manage') && (
-                      <Link href="/buku-besar/jurnal" onClick={() => setActiveSubmenu(null)} className="flex-1 h-32 p-4 bg-emerald-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-emerald-200 flex flex-col justify-center items-center cursor-pointer hover:bg-emerald-100 transition-colors block text-inherit no-underline">
-                        <div className="pb-2 flex flex-col justify-start items-center">
-                          <span className="material-icons-round text-emerald-600 text-[32px]">receipt_long</span>
+                      <Link href="/buku-besar/jurnal" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-emerald-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-emerald-200 flex flex-col justify-center items-center cursor-pointer hover:bg-emerald-100 transition-colors block text-inherit no-underline">
+                        <div className="pb-1.5 flex flex-col justify-start items-center">
+                          <span className="material-icons-round text-emerald-600 text-[28px]">receipt_long</span>
                         </div>
                         <div className="text-center text-emerald-900 text-sm font-bold font-sans leading-5">Jurnal<br/>Umum</div>
                       </Link>
                     )}
                     {hasPermission('penggajian_manage') && (
-                      <Link href="/buku-besar/gaji" onClick={() => setActiveSubmenu(null)} className="flex-1 h-32 p-4 bg-amber-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-amber-200 flex flex-col justify-center items-center cursor-pointer hover:bg-amber-100 transition-colors block text-inherit no-underline">
-                        <div className="pb-2 flex flex-col justify-start items-center">
-                          <span className="material-icons-round text-amber-600 text-[32px]">payments</span>
+                      <Link href="/buku-besar/gaji" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-amber-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-amber-200 flex flex-col justify-center items-center cursor-pointer hover:bg-amber-100 transition-colors block text-inherit no-underline">
+                        <div className="pb-1.5 flex flex-col justify-start items-center">
+                          <span className="material-icons-round text-amber-600 text-[28px]">payments</span>
                         </div>
                         <div className="text-center text-amber-900 text-sm font-bold font-sans leading-5">Pencatatan<br/>Gaji</div>
                       </Link>
                     )}
-                  </div>
-                  {/* Row 2: 1 full-width card */}
-                  <div className="self-stretch">
-                    <Link href="/buku-besar/realisasi-kegiatan" onClick={() => setActiveSubmenu(null)} className="w-full h-32 p-4 bg-rose-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-rose-200 flex flex-col justify-center items-center cursor-pointer hover:bg-rose-100 transition-colors block text-inherit no-underline">
-                      <div className="pb-2 flex flex-col justify-start items-center">
-                        <span className="material-icons-round text-rose-600 text-[32px]">bar_chart</span>
-                      </div>
-                      <div className="text-center text-rose-900 text-sm font-bold font-sans leading-5">Realisasi Kegiatan (LPJ)</div>
-                    </Link>
+                    {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage')) && (
+                      <>
+                        <Link href="/kas-bank/pembayaran" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-orange-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-orange-200 flex flex-col justify-center items-center cursor-pointer hover:bg-orange-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-orange-600 text-[28px]">outbox</span>
+                          </div>
+                          <div className="text-center text-orange-900 text-sm font-bold font-sans leading-5">Pembayaran<br/>Kas/Bank</div>
+                        </Link>
+                        <Link href="/kas-bank/penerimaan" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-teal-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-teal-200 flex flex-col justify-center items-center cursor-pointer hover:bg-teal-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-teal-600 text-[28px]">move_to_inbox</span>
+                          </div>
+                          <div className="text-center text-teal-900 text-sm font-bold font-sans leading-5">Penerimaan<br/>Kas/Bank</div>
+                        </Link>
+                        <Link href="/kas-bank/transfer" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-sky-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-sky-200 flex flex-col justify-center items-center cursor-pointer hover:bg-sky-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-sky-600 text-[28px]">swap_horiz</span>
+                          </div>
+                          <div className="text-center text-sky-900 text-sm font-bold font-sans leading-5">Transfer<br/>Bank</div>
+                        </Link>
+                        <Link href="/kas-bank/rekonsiliasi" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-violet-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-violet-200 flex flex-col justify-center items-center cursor-pointer hover:bg-violet-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-violet-600 text-[28px]">account_balance</span>
+                          </div>
+                          <div className="text-center text-violet-900 text-sm font-bold font-sans leading-5">Rekonsiliasi<br/>Bank</div>
+                        </Link>
+                        <Link href="/buku-besar/realisasi-kegiatan" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-rose-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-rose-200 flex flex-col justify-center items-center cursor-pointer hover:bg-rose-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-rose-600 text-[28px]">bar_chart</span>
+                          </div>
+                          <div className="text-center text-rose-900 text-sm font-bold font-sans leading-5">Realisasi<br/>Kegiatan (LPJ)</div>
+                        </Link>
+                        <Link href="/buku-besar/vendor" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-slate-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 flex flex-col justify-center items-center cursor-pointer hover:bg-slate-100 transition-colors block text-inherit no-underline">
+                          <div className="pb-1.5 flex flex-col justify-start items-center">
+                            <span className="material-icons-round text-slate-600 text-[28px]">storefront</span>
+                          </div>
+                          <div className="text-center text-slate-900 text-sm font-bold font-sans leading-5">Master<br/>Vendor</div>
+                        </Link>
+                      </>
+                    )}
+                    {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
+                      <Link href="/laporan-keuangan" onClick={() => setActiveSubmenu(null)} title="Neraca, Laba Rugi, Arus Kas, Ekuitas, Proyeksi Kas, Realisasi" className="h-28 p-3 bg-blue-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-blue-200 flex flex-col justify-center items-center cursor-pointer hover:bg-blue-100 transition-colors block text-inherit no-underline">
+                        <div className="pb-1.5 flex flex-col justify-start items-center">
+                          <span className="material-icons-round text-blue-600 text-[28px]">assessment</span>
+                        </div>
+                        <div className="text-center text-blue-900 text-sm font-bold font-sans leading-5">Laporan<br/>Keuangan</div>
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1039,7 +1124,33 @@ export default function DashboardLayout({
                 </div>
               </div>
             </div>
-            <div className="flex justify-start items-center gap-4">
+            <div className="flex justify-start items-center gap-3">
+              {/* Odoo-style Active Satelit Switcher */}
+              {userData && (
+                (userData.is_super_admin || userData.permissions?.includes('multi_satelit_view')) ? (
+                  <div className="hidden sm:flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <span className="material-icons-round text-slate-500 text-[16px]">church</span>
+                    <select
+                      aria-label="Satelit Aktif"
+                      value={activeSatelitId}
+                      onChange={(e) => setActiveSatelit(e.target.value)}
+                      className="bg-transparent text-xs font-bold text-slate-700 outline-none cursor-pointer max-w-[140px]"
+                    >
+                      <option value="">Semua Satelit</option>
+                      {satelitOptions.map((s) => (
+                        <option key={s.id} value={String(s.id)}>
+                          {s.nama_satelit}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="hidden sm:flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700" title="Terkunci pada Satelit Anda">
+                    <span className="material-icons-round text-emerald-600 text-[15px]">lock</span>
+                    <span className="truncate max-w-[120px]">{userData.satelit_name || 'Satelit'}</span>
+                  </div>
+                )
+              )}
               <div ref={profileDropdownRef} className="flex justify-start items-center gap-3 cursor-pointer p-1 rounded-lg hover:bg-gray-50 transition-colors relative" onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}>
                 <div className="inline-flex flex-col justify-start items-start">
                   <div className="self-stretch flex flex-col justify-start items-end">

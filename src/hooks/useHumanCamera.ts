@@ -15,15 +15,14 @@ async function getBrowserHuman() {
     cachedHumanPromise = (async () => {
       const HumanModule = await import('@vladmandic/human');
       const Human = HumanModule.Human || (HumanModule as any).default;
-      const human = new Human({
+      const baseConfig = {
         modelBasePath: '/models/human/',
-        backend: 'webgl',
         async: true,
-        warmup: 'none',
+        warmup: 'none' as const,
         debug: false,
         face: {
           enabled: true,
-          detector: { enabled: true, rotation: true, maxDetected: 3, minConfidence: 0.45 },
+          detector: { enabled: true, rotation: true, maxDetected: 5, minConfidence: 0.45 },
           mesh: { enabled: true },
           description: { enabled: true },
           iris: { enabled: false },
@@ -34,12 +33,103 @@ async function getBrowserHuman() {
         object: { enabled: false },
         gesture: { enabled: false },
         segmentation: { enabled: false },
-      });
-      await human.load();
-      return human;
+      };
+
+      try {
+        const human = new Human({ ...baseConfig, backend: 'webgl' });
+        await human.load();
+        return human;
+      } catch {
+        // Fallback ke CPU backend untuk perangkat mobile lama / tanpa WebGL
+        const humanCpu = new Human({ ...baseConfig, backend: 'cpu' });
+        await humanCpu.load();
+        return humanCpu;
+      }
     })();
   }
   return cachedHumanPromise;
+}
+
+/**
+ * Pick dominant foreground face when clearly larger (>= 2.2x area) than background faces.
+ */
+function pickSingleOrDominantFace(faces: any[]) {
+  if (faces.length === 0) {
+    throw new Error('Wajah tidak terdeteksi. Pastikan wajah terlihat jelas dan menghadap kamera.');
+  }
+  if (faces.length === 1) {
+    return faces[0];
+  }
+  const scored = faces
+    .map((f) => {
+      const box = Array.isArray(f.box) ? f.box : [0, 0, 0, 0];
+      const area = Math.max(0, Number(box[2]) || 0) * Math.max(0, Number(box[3]) || 0);
+      return { face: f, area };
+    })
+    .sort((a, b) => b.area - a.area);
+
+  if (scored.length >= 2 && scored[1].area > 0 && scored[0].area / scored[1].area >= 2.2) {
+    return scored[0].face;
+  }
+  throw new Error('Terdeteksi lebih dari 1 wajah. Pastikan hanya 1 orang di dalam foto.');
+}
+
+export async function extractFaceFromCanvas(canvas: HTMLCanvasElement): Promise<FaceCaptureResult> {
+  const photoBase64 = canvas.toDataURL('image/jpeg', 0.88);
+  const human = await getBrowserHuman();
+  const result = await human.detect(canvas);
+  const face = pickSingleOrDominantFace(result?.face || []);
+
+  if (!face.embedding || face.embedding.length !== 1024) {
+    throw new Error('Gagal membaca fitur biometrik wajah. Coba pencahayaan lebih terang.');
+  }
+
+  return {
+    photoBase64,
+    descriptor: Array.from(face.embedding),
+    detectionScore: Number(face.boxScore ?? face.score ?? 0.9),
+  };
+}
+
+export async function extractFaceFromImageFile(file: File): Promise<FaceCaptureResult> {
+  let blob: Blob = file;
+  const lowerName = (file.name || '').toLowerCase();
+  if (
+    file.type === 'image/heic' ||
+    file.type === 'image/heif' ||
+    lowerName.endsWith('.heic') ||
+    lowerName.endsWith('.heif')
+  ) {
+    const heic2any = (await import('heic2any')).default;
+    const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+    blob = Array.isArray(converted) ? converted[0] : converted;
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      el.src = objectUrl;
+    });
+
+    const maxDim = 720;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || 720) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || 720) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Gagal membuat kanvas gambar.');
+    ctx.drawImage(img, 0, 0, width, height);
+
+    return await extractFaceFromCanvas(canvas);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export function useHumanCamera(isOpen: boolean) {
@@ -118,28 +208,9 @@ export function useHumanCamera(isOpen: boolean) {
 
   const captureAndExtractFace = useCallback(async (): Promise<FaceCaptureResult> => {
     const canvas = captureFrameCanvas();
-    const photoBase64 = canvas.toDataURL('image/jpeg', 0.88);
     setModelLoading(true);
     try {
-      const human = await getBrowserHuman();
-      const result = await human.detect(canvas);
-      const faces = result?.face || [];
-
-      if (faces.length === 0) {
-        throw new Error('Wajah tidak terdeteksi. Pastikan wajah terlihat jelas di dalam bingkai.');
-      }
-      if (faces.length > 1) {
-        throw new Error('Terdeteksi lebih dari 1 wajah. Pastikan hanya Anda di depan kamera.');
-      }
-      const face = faces[0];
-      if (!face.embedding || face.embedding.length !== 1024) {
-        throw new Error('Gagal membaca fitur biometrik wajah. Coba pencahayaan lebih terang.');
-      }
-      return {
-        photoBase64,
-        descriptor: Array.from(face.embedding),
-        detectionScore: Number(face.boxScore ?? face.score ?? 0.9),
-      };
+      return await extractFaceFromCanvas(canvas);
     } finally {
       setModelLoading(false);
     }
