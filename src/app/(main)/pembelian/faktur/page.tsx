@@ -1451,7 +1451,7 @@ export default function FakturPembelianPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="font-bold text-slate-700 block mb-1">Anggaran (UUID)</label>
+                      <label className="font-bold text-slate-700 block mb-1">Referensi Anggaran</label>
                       <SearchableSelect
                         options={anggaranSelectOptions}
                         value={form.anggaran_id}

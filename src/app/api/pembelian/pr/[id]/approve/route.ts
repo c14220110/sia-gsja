@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
 
   const needsApprove = action === 'approve' || action === 'approve_partial' || action === 'reject';
   const allowed = needsApprove
-    ? hasPembelianPerm(caller, 'pembelian_approve', 'pembelian_manage')
+    ? hasPembelianPerm(caller, 'pembelian_approve')
     : hasPembelianPerm(caller, 'pembelian_create', 'pembelian_approve', 'pembelian_manage');
 
   if (!allowed) {
