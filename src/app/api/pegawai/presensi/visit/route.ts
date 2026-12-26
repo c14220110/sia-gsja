@@ -3,7 +3,7 @@ import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { PresensiRepository } from '@/server/repositories/presensi.repository';
 import { resolvePegawaiForCaller } from '@/server/utils/resolvePegawaiCaller';
 import { getTodayWibDateString } from '@/lib/presensiTime';
-import { uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
+import { uploadBase64ImageToR2, uploadFileToR2 } from '@/server/utils/r2Presensi';
 
 const presensiRepository = new PresensiRepository();
 
@@ -14,29 +14,58 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const {
-      kategori = 'Pelayanan Pastoral',
-      satelitTujuanId,
-      lokasiBebas,
-      lat,
-      lng,
-      accuracy = 15,
-      photoBase64,
-      notes,
-      pegawaiId: overridePegawaiId,
-    } = body;
+    const contentType = request.headers.get('content-type') || '';
+    let kategori = 'Pelayanan Pastoral';
+    let satelitTujuanId: number | null = null;
+    let lokasiBebas: string | null = null;
+    let lat = Number.NaN;
+    let lng = Number.NaN;
+    let accuracy = 15;
+    let notes = '';
+    let overridePegawaiId: number | null = null;
+    let photoFile: File | null = null;
+    let photoBase64: string | null = null;
 
-    if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      kategori = String(formData.get('kategori') || 'Pelayanan Pastoral').trim();
+      const rawSatelitId = formData.get('satelitTujuanId');
+      satelitTujuanId = rawSatelitId ? Number(rawSatelitId) : null;
+      const rawLokasiBebas = formData.get('lokasiBebas');
+      lokasiBebas = rawLokasiBebas ? String(rawLokasiBebas).trim() : null;
+      lat = Number(formData.get('lat'));
+      lng = Number(formData.get('lng'));
+      const rawAccuracy = formData.get('accuracy');
+      accuracy = rawAccuracy != null && rawAccuracy !== '' ? Number(rawAccuracy) : 15;
+      notes = String(formData.get('notes') || '').trim();
+      const rawPegawaiId = formData.get('pegawaiId');
+      overridePegawaiId = rawPegawaiId ? Number(rawPegawaiId) : null;
+      const maybePhoto = formData.get('photo');
+      if (maybePhoto instanceof File && maybePhoto.size > 0) {
+        photoFile = maybePhoto;
+      }
+    } else {
+      const body = await request.json();
+      kategori = String(body.kategori || 'Pelayanan Pastoral').trim();
+      satelitTujuanId = body.satelitTujuanId ? Number(body.satelitTujuanId) : null;
+      lokasiBebas = body.lokasiBebas ? String(body.lokasiBebas).trim() : null;
+      lat = typeof body.lat === 'number' ? body.lat : Number(body.lat);
+      lng = typeof body.lng === 'number' ? body.lng : Number(body.lng);
+      accuracy = body.accuracy != null ? Number(body.accuracy) : 15;
+      notes = body.notes ? String(body.notes).trim() : '';
+      overridePegawaiId = body.pegawaiId ? Number(body.pegawaiId) : null;
+      if (typeof body.photoBase64 === 'string' && body.photoBase64.trim()) {
+        photoBase64 = body.photoBase64.trim();
+      }
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       return NextResponse.json({ success: false, message: 'Koordinat GPS wajib aktif.' }, { status: 400 });
     }
-    if (!photoBase64 || typeof photoBase64 !== 'string') {
-      return NextResponse.json({ success: false, message: 'Selfie lokasi kunjungan wajib diambil.' }, { status: 400 });
-    }
-    if (!notes || !String(notes).trim()) {
+    if (!notes) {
       return NextResponse.json({ success: false, message: 'Catatan aktivitas kunjungan wajib diisi.' }, { status: 400 });
     }
-    if (!satelitTujuanId && (!lokasiBebas || !String(lokasiBebas).trim())) {
+    if (!satelitTujuanId && !lokasiBebas) {
       return NextResponse.json({ success: false, message: 'Pilih satelit tujuan atau isi lokasi kunjungan.' }, { status: 400 });
     }
 
@@ -47,27 +76,31 @@ export async function POST(request: NextRequest) {
 
     const today = getTodayWibDateString();
     const existingPresensi = await presensiRepository.getPresensiByDate(pegawai.id, today);
-    if (!existingPresensi?.check_in_at) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan Check-In terlebih dahulu sebelum mencatat kunjungan.' },
-        { status: 400 }
-      );
+
+    let selfieUrl: string | null = null;
+    try {
+      if (photoFile) {
+        selfieUrl = await uploadFileToR2(photoFile, 'visits');
+      } else if (photoBase64) {
+        selfieUrl = await uploadBase64ImageToR2(photoBase64, 'visits');
+      }
+    } catch (uploadErr) {
+      const msg = uploadErr instanceof Error ? uploadErr.message : 'Gagal mengunggah foto kunjungan.';
+      return NextResponse.json({ success: false, message: msg }, { status: 400 });
     }
 
-    // Visit tetap boleh ditambahkan meskipun pegawai sudah Check-Out (kunjungan di luar jam kerja)
-    const selfieUrl = await uploadBase64ImageToR2(photoBase64, 'visits');
     const created = await presensiRepository.addKunjungan({
-      presensiId: existingPresensi.id,
+      presensiId: existingPresensi?.id ?? null,
       pegawaiId: pegawai.id,
       tanggal: today,
-      kategori: String(kategori).trim(),
-      satelitTujuanId: satelitTujuanId ? Number(satelitTujuanId) : null,
-      lokasiBebas: lokasiBebas ? String(lokasiBebas).trim() : null,
+      kategori,
+      satelitTujuanId,
+      lokasiBebas,
       lat,
       lng,
-      gpsAccuracy: Number(accuracy) || 15,
+      gpsAccuracy: Number.isFinite(accuracy) ? accuracy : 15,
       selfieUrl,
-      notes: String(notes).trim(),
+      notes,
     });
 
     return NextResponse.json({

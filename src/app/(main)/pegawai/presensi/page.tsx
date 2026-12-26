@@ -44,6 +44,8 @@ export default function PresensiPegawaiPage() {
   const [loading, setLoading] = useState(true);
   const [pegawai, setPegawai] = useState<any>(null);
   const [isFaceEnrolled, setIsFaceEnrolled] = useState(false);
+  const [isPastoral, setIsPastoral] = useState(false);
+  const [cutoffTime, setCutoffTime] = useState('08:15');
   const [presensi, setPresensi] = useState<PresensiRecord | null>(null);
   const [visits, setVisits] = useState<KunjunganRecord[]>([]);
   const [satelits, setSatelits] = useState<SatelitGeofence[]>([]);
@@ -108,6 +110,8 @@ export default function PresensiPegawaiPage() {
       if (json.success && json.data) {
         setPegawai(json.data.pegawai);
         setIsFaceEnrolled(Boolean(json.data.isFaceEnrolled));
+        setIsPastoral(Boolean(json.data.isPastoral));
+        setCutoffTime(String(json.data.cutoffTime || '08:15'));
         setPresensi(json.data.presensi);
         setVisits(json.data.visits || []);
         setSatelits(json.data.satelits || []);
@@ -376,6 +380,8 @@ export default function PresensiPegawaiPage() {
                 workDuration={
                   presensi?.worked_minutes ? formatWorkedMinutes(presensi.worked_minutes) : null
                 }
+                cutoffTime={cutoffTime}
+                isPastoral={isPastoral}
                 hasCheckedIn={hasCheckedIn}
                 hasCheckedOut={hasCheckedOut}
                 isFaceEnrolled={isFaceEnrolled}
@@ -400,9 +406,8 @@ export default function PresensiPegawaiPage() {
               <div className="grid grid-cols-4 gap-2">
                 <button
                   type="button"
-                  disabled={!hasCheckedIn}
                   onClick={() => setVisitOpen(true)}
-                  className="bg-white rounded-2xl border border-slate-100 shadow-xs p-2.5 flex flex-col items-center gap-1.5 disabled:opacity-50"
+                  className="bg-white rounded-2xl border border-slate-100 shadow-xs p-2.5 flex flex-col items-center gap-1.5"
                 >
                   <div className="w-9 h-9 rounded-xl bg-purple-50 text-[#3B1F3D] flex items-center justify-center">
                     <PlusCircle className="w-5 h-5" weight="bold" />
@@ -445,42 +450,40 @@ export default function PresensiPegawaiPage() {
               </div>
 
               {/* Ringkasan Overview Harian Singkat */}
-              {hasCheckedIn && (
-                <div className="bg-white rounded-2xl border border-slate-100 shadow-xs p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
-                      Overview Harian (1 Catatan & 1 Lampiran)
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('overview')}
-                      className="text-[11px] font-bold text-[#3B1F3D] hover:underline"
-                    >
-                      {presensi?.overview_note ? 'Ubah' : 'Isi Sekarang'}
-                    </button>
-                  </div>
-                  {presensi?.overview_note ? (
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {presensi.overview_note}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-slate-400 italic">
-                      Belum ada ringkasan aktivitas hari ini.
-                    </p>
-                  )}
-                  {presensi?.overview_attachment_url && (
-                    <a
-                      href={presensiMediaToProxy(presensi.overview_attachment_url) || presensi.overview_attachment_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
-                    >
-                      <Paperclip className="w-3.5 h-3.5" />
-                      <span>{presensi.overview_attachment_name || 'Lampiran Overview'}</span>
-                    </a>
-                  )}
+              <div className="bg-white rounded-2xl border border-slate-100 shadow-xs p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+                    Overview Harian (1 Catatan & 1 Lampiran)
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('overview')}
+                    className="text-[11px] font-bold text-[#3B1F3D] hover:underline"
+                  >
+                    {presensi?.overview_note ? 'Ubah' : 'Isi Sekarang'}
+                  </button>
                 </div>
-              )}
+                {presensi?.overview_note ? (
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {presensi.overview_note}
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-400 italic">
+                    Belum ada ringkasan aktivitas hari ini.
+                  </p>
+                )}
+                {presensi?.overview_attachment_url && (
+                  <a
+                    href={presensiMediaToProxy(presensi.overview_attachment_url) || presensi.overview_attachment_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                  >
+                    <Paperclip className="w-3.5 h-3.5" />
+                    <span>{presensi.overview_attachment_name || 'Lampiran Overview'}</span>
+                  </a>
+                )}
+              </div>
 
               {/* Jurnal Kunjungan Hari Ini */}
               <div className="bg-white rounded-2xl border border-slate-100 shadow-xs p-4">
@@ -488,15 +491,13 @@ export default function PresensiPegawaiPage() {
                   <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
                     Jurnal Kunjungan Hari Ini ({visits.length})
                   </h3>
-                  {hasCheckedIn && (
-                    <button
-                      type="button"
-                      onClick={() => setVisitOpen(true)}
-                      className="text-xs font-bold text-[#3B1F3D] hover:underline"
-                    >
-                      + Tambah
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setVisitOpen(true)}
+                    className="text-xs font-bold text-[#3B1F3D] hover:underline"
+                  >
+                    + Tambah
+                  </button>
                 </div>
 
                 {visits.length === 0 ? (
@@ -505,9 +506,7 @@ export default function PresensiPegawaiPage() {
                       Belum ada catatan kunjungan pastoral hari ini.
                     </p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      {hasCheckedIn
-                        ? 'Tekan "Tambah Visit" untuk melampirkan selfie live, GPS, & catatan.'
-                        : 'Lakukan Check-In terlebih dahulu untuk mencatat kunjungan.'}
+                      Tekan &quot;Tambah Visit&quot; untuk mencatat kunjungan, GPS, &amp; foto (opsional).
                     </p>
                   </div>
                 ) : (
@@ -517,11 +516,17 @@ export default function PresensiPegawaiPage() {
                         key={v.id}
                         className="rounded-xl border border-slate-200 p-2.5 flex gap-3 items-start"
                       >
-                        <img
-                          src={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
-                          alt="Selfie Visit"
-                          className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
-                        />
+                        {v.selfie_url ? (
+                          <img
+                            src={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
+                            alt="Foto Visit"
+                            className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center text-slate-400">
+                            <MapPin className="w-5 h-5" weight="duotone" />
+                          </div>
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-slate-900 truncate">
@@ -563,59 +568,53 @@ export default function PresensiPegawaiPage() {
                 (JPG/PNG/PDF maks. 5MB).
               </p>
 
-              {!hasCheckedIn ? (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800 font-semibold">
-                  Silakan lakukan Check-In terlebih dahulu untuk mengisi Overview hari ini.
+              <form onSubmit={handleSaveOverview} className="flex flex-col gap-3.5">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 uppercase tracking-wide block mb-1">
+                    Catatan Ringkasan Hari Ini
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={overviewNote}
+                    onChange={(e) => setOverviewNote(e.target.value)}
+                    placeholder="Tuliskan ringkasan keseluruhan pelayanan / pekerjaan Anda hari ini..."
+                    className="w-full p-3 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-[#3B1F3D]"
+                  />
                 </div>
-              ) : (
-                <form onSubmit={handleSaveOverview} className="flex flex-col gap-3.5">
-                  <div>
-                    <label className="text-xs font-bold text-slate-600 uppercase tracking-wide block mb-1">
-                      Catatan Ringkasan Hari Ini
-                    </label>
-                    <textarea
-                      rows={4}
-                      value={overviewNote}
-                      onChange={(e) => setOverviewNote(e.target.value)}
-                      placeholder="Tuliskan ringkasan keseluruhan pelayanan / pekerjaan Anda hari ini..."
-                      className="w-full p-3 rounded-xl border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-[#3B1F3D]"
-                    />
-                  </div>
 
-                  <div>
-                    <label className="text-xs font-bold text-slate-600 uppercase tracking-wide block mb-1">
-                      Lampiran Pendukung (Maks 1 File)
-                    </label>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      onChange={(e) => setOverviewFile(e.target.files?.[0] || null)}
-                      className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-purple-50 file:text-[#3B1F3D]"
-                    />
-                    {presensi?.overview_attachment_url && !overviewFile && (
-                      <a
-                        href={presensiMediaToProxy(presensi.overview_attachment_url) || presensi.overview_attachment_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline"
-                      >
-                        <Paperclip className="w-3.5 h-3.5" />
-                        <span>
-                          Lampiran saat ini: {presensi.overview_attachment_name || 'Lihat File'}
-                        </span>
-                      </a>
-                    )}
-                  </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 uppercase tracking-wide block mb-1">
+                    Lampiran Pendukung (Maks 1 File)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    onChange={(e) => setOverviewFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-purple-50 file:text-[#3B1F3D]"
+                  />
+                  {presensi?.overview_attachment_url && !overviewFile && (
+                    <a
+                      href={presensiMediaToProxy(presensi.overview_attachment_url) || presensi.overview_attachment_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline"
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      <span>
+                        Lampiran saat ini: {presensi.overview_attachment_name || 'Lihat File'}
+                      </span>
+                    </a>
+                  )}
+                </div>
 
-                  <button
-                    type="submit"
-                    disabled={savingOverview}
-                    className="w-full py-3 rounded-xl bg-[#3B1F3D] text-white font-bold text-sm shadow-md disabled:opacity-50"
-                  >
-                    {savingOverview ? 'Menyimpan...' : 'Simpan Overview Harian'}
-                  </button>
-                </form>
-              )}
+                <button
+                  type="submit"
+                  disabled={savingOverview}
+                  className="w-full py-3 rounded-xl bg-[#3B1F3D] text-white font-bold text-sm shadow-md disabled:opacity-50"
+                >
+                  {savingOverview ? 'Menyimpan...' : 'Simpan Overview Harian'}
+                </button>
+              </form>
             </div>
           ) : (
             <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-5 flex flex-col gap-3">

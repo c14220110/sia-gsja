@@ -135,8 +135,9 @@ export default function DashboardLayout({
 
   const isBukuBesarActive =
     pathname.includes('/buku-besar') ||
-    pathname.includes('/kas-bank') ||
-    pathname.includes('/laporan-keuangan');
+    pathname.includes('/kas-bank');
+  const isLaporanActive = pathname.startsWith('/laporan-keuangan');
+  const isPembelianActive = pathname.startsWith('/pembelian');
 
   let topbarTitle = 'Dashboard Utama';
   let topbarIcon  = 'dashboard';
@@ -166,9 +167,12 @@ export default function DashboardLayout({
   } else if (pathname.includes('/buku-besar') || pathname.includes('/kas-bank')) {
     topbarTitle = 'Buku Besar & Keuangan';
     topbarIcon  = 'menu_book';
-  } else if (pathname.includes('/laporan-keuangan')) {
+  } else if (pathname.startsWith('/laporan-keuangan')) {
     topbarTitle = 'Laporan Keuangan';
     topbarIcon  = 'assessment';
+  } else if (pathname.startsWith('/pembelian')) {
+    topbarTitle = 'Pembelian & Pengadaan';
+    topbarIcon  = 'shopping_cart';
   } else if (pathname.includes('/anggaran')) {
     topbarTitle = 'Anggaran & Plotting';
     topbarIcon  = 'request_quote';
@@ -380,9 +384,6 @@ export default function DashboardLayout({
                         <Link href="/buku-besar/realisasi-kegiatan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Realisasi Kegiatan (LPJ)</Link>
                       </>
                     )}
-                    {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
-                      <Link href="/laporan-keuangan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Laporan Keuangan</Link>
-                    )}
                   </div>
                 </div>
               </div>
@@ -463,18 +464,43 @@ export default function DashboardLayout({
               </div>
               ) */}
 
-              {/* hasPermission('buku_besar_manage') && (
-              <div className="w-full px-4 py-3 rounded-lg flex justify-between items-center hover:bg-white/5 cursor-pointer">
-                <div className="flex justify-start items-center gap-4">
-                  <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
-                    <span className="material-icons-round text-slate-300 text-[20px]">shopping_cart</span>
+              {(hasPermission('pembelian_view') || hasPermission('pembelian_create') || hasPermission('pembelian_approve') || hasPermission('pembelian_receive') || hasPermission('pembelian_manage')) && (
+              <div className="w-full">
+                <div
+                  className={`w-full px-4 py-3 rounded-lg flex justify-between items-center cursor-pointer transition-colors ${
+                    isPembelianActive ? 'bg-white/10' : 'hover:bg-white/5'
+                  }`}
+                  onMouseEnter={(e) => handleMouseEnterMenu('pembelian', e)}
+                  onMouseLeave={handleMouseLeaveMenu}
+                  onClick={() => toggleMobileMenu('pembelian')}
+                >
+                  <div className="flex justify-start items-center gap-4">
+                    <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
+                      <span className={`material-icons-round text-[20px] ${isPembelianActive ? 'text-white' : 'text-slate-300'}`}>shopping_cart</span>
+                    </div>
+                    <div className="flex flex-col justify-start items-start opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 w-auto md:w-0 md:group-hover:w-auto overflow-hidden whitespace-nowrap">
+                      <div className={`h-5 justify-center text-sm font-sans leading-5 pr-4 ${isPembelianActive ? 'text-white font-semibold' : 'text-slate-200 font-medium'}`}>Pembelian</div>
+                    </div>
                   </div>
-                  <div className="flex flex-col justify-start items-start opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 w-auto md:w-0 md:group-hover:w-auto overflow-hidden whitespace-nowrap">
-                    <div className="h-5 justify-center text-slate-200 text-sm font-medium font-sans leading-5 pr-4">Pembelian</div>
+                  <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-300">
+                    <span className="material-icons-round text-slate-400 text-[16px]">chevron_right</span>
+                  </div>
+                </div>
+                {/* Mobile Accordion */}
+                <div className={`md:hidden overflow-hidden transition-all duration-300 ${mobileExpandedMenus['pembelian'] ? 'max-h-[520px] opacity-100 mt-2' : 'max-h-0 opacity-0'}`}>
+                  <div className="pl-14 pr-4 py-2 flex flex-col gap-3">
+                    <Link href="/pembelian/pr" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Permintaan Pembelian (PR)</Link>
+                    <Link href="/pembelian/po" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Pesanan Pembelian (PO)</Link>
+                    <Link href="/pembelian/penerimaan" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Penerimaan Barang (GRN)</Link>
+                    <Link href="/pembelian/uang-muka" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Uang Muka (DP)</Link>
+                    <Link href="/pembelian/faktur" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Faktur Pembelian</Link>
+                    <Link href="/pembelian/pembayaran" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Pembayaran Pembelian</Link>
+                    <Link href="/pembelian/retur" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Retur Pembelian</Link>
+                    <Link href="/buku-besar/vendor" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Master Vendor</Link>
                   </div>
                 </div>
               </div>
-              ) */}
+              )}
 
               {hasPermission('inventaris_view') && (
               <div className="w-full">
@@ -514,18 +540,40 @@ export default function DashboardLayout({
               )}
 
 
-              {/* hasPermission('buku_besar_view') && (
-              <div className="w-full px-4 py-3 rounded-lg flex justify-between items-center hover:bg-white/5 cursor-pointer">
-                <div className="flex justify-start items-center gap-4">
-                  <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
-                    <span className="material-icons-round text-slate-300 text-[20px]">assessment</span>
+              {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
+              <div className="w-full">
+                <div
+                  className={`w-full px-4 py-3 rounded-lg flex justify-between items-center cursor-pointer transition-colors ${
+                    isLaporanActive ? 'bg-white/10' : 'hover:bg-white/5'
+                  }`}
+                  onMouseEnter={(e) => handleMouseEnterMenu('laporan', e)}
+                  onMouseLeave={handleMouseLeaveMenu}
+                  onClick={() => toggleMobileMenu('laporan')}
+                >
+                  <div className="flex justify-start items-center gap-4">
+                    <div className="w-6 flex flex-col justify-center items-center flex-shrink-0">
+                      <span className={`material-icons-round text-[20px] ${isLaporanActive ? 'text-white' : 'text-slate-300'}`}>assessment</span>
+                    </div>
+                    <div className="flex flex-col justify-start items-start opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 w-auto md:w-0 md:group-hover:w-auto overflow-hidden whitespace-nowrap">
+                      <div className={`h-5 justify-center text-sm font-sans leading-5 pr-4 ${isLaporanActive ? 'text-white font-semibold' : 'text-slate-200 font-medium'}`}>Laporan</div>
+                    </div>
                   </div>
-                  <div className="flex flex-col justify-start items-start opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 w-auto md:w-0 md:group-hover:w-auto overflow-hidden whitespace-nowrap">
-                    <div className="h-5 justify-center text-slate-200 text-sm font-medium font-sans leading-5 pr-4">Laporan</div>
+                  <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-300">
+                    <span className="material-icons-round text-slate-400 text-[16px]">chevron_right</span>
+                  </div>
+                </div>
+                {/* Mobile Accordion */}
+                <div className={`md:hidden overflow-hidden transition-all duration-300 ${mobileExpandedMenus['laporan'] ? 'max-h-96 opacity-100 mt-2' : 'max-h-0 opacity-0'}`}>
+                  <div className="pl-14 pr-4 py-2 flex flex-col gap-3">
+                    <Link href="/laporan-keuangan?tab=laba_rugi" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Laba Rugi</Link>
+                    <Link href="/laporan-keuangan?tab=arus_kas" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Arus Kas</Link>
+                    <Link href="/laporan-keuangan?tab=proyeksi_kas" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Proyeksi Kebutuhan Kas</Link>
+                    <Link href="/laporan-keuangan?tab=neraca" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Neraca</Link>
+                    <Link href="/laporan-keuangan?tab=perubahan_ekuitas" onClick={() => setIsMobileMenuOpen(false)} className="text-slate-300 text-sm font-medium hover:text-white transition-colors block">Perubahan Ekuitas Pemilik</Link>
                   </div>
                 </div>
               </div>
-              ) */}
+              )}
 
             </nav>
           )}
@@ -994,14 +1042,118 @@ export default function DashboardLayout({
                         </Link>
                       </>
                     )}
-                    {(hasPermission('buku_besar_view') || hasPermission('buku_besar_manage') || hasPermission('anggaran_view')) && (
-                      <Link href="/laporan-keuangan" onClick={() => setActiveSubmenu(null)} title="Neraca, Laba Rugi, Arus Kas, Ekuitas, Proyeksi Kas, Realisasi" className="h-28 p-3 bg-blue-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-blue-200 flex flex-col justify-center items-center cursor-pointer hover:bg-blue-100 transition-colors block text-inherit no-underline">
-                        <div className="pb-1.5 flex flex-col justify-start items-center">
-                          <span className="material-icons-round text-blue-600 text-[28px]">assessment</span>
-                        </div>
-                        <div className="text-center text-blue-900 text-sm font-bold font-sans leading-5">Laporan<br/>Keuangan</div>
-                      </Link>
-                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeSubmenu === 'pembelian' && (
+              <div
+                className="absolute pl-2 animate-in fade-in zoom-in-95 duration-200"
+                style={{ top: Math.max(16, Math.min(submenuTop, typeof window !== 'undefined' ? window.innerHeight - 440 : submenuTop)) }}
+                onMouseEnter={() => { if (submenuTimeout.current) clearTimeout(submenuTimeout.current) }}
+                onMouseLeave={handleMouseLeaveMenu}
+              >
+                <div className="w-[540px] max-h-[85vh] overflow-y-auto p-6 bg-white rounded-xl outline outline-1 outline-offset-[-1px] outline-slate-200 shadow-2xl flex flex-col justify-start items-start gap-4">
+                  <div className="self-stretch pb-2 border-b border-slate-100 flex flex-col justify-start items-start">
+                    <div className="justify-center text-slate-800 text-lg font-bold font-sans leading-7">Pembelian &amp; Pengadaan</div>
+                  </div>
+                  <div className="self-stretch grid grid-cols-3 gap-3">
+                    <Link href="/pembelian/pr" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-indigo-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-indigo-200 flex flex-col justify-center items-center cursor-pointer hover:bg-indigo-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-indigo-600 text-[28px]">assignment</span>
+                      </div>
+                      <div className="text-center text-indigo-900 text-sm font-bold font-sans leading-5">Permintaan<br/>Pembelian (PR)</div>
+                    </Link>
+                    <Link href="/pembelian/po" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-blue-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-blue-200 flex flex-col justify-center items-center cursor-pointer hover:bg-blue-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-blue-600 text-[28px]">shopping_cart</span>
+                      </div>
+                      <div className="text-center text-blue-900 text-sm font-bold font-sans leading-5">Pesanan<br/>Pembelian (PO)</div>
+                    </Link>
+                    <Link href="/pembelian/penerimaan" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-teal-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-teal-200 flex flex-col justify-center items-center cursor-pointer hover:bg-teal-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-teal-600 text-[28px]">inventory</span>
+                      </div>
+                      <div className="text-center text-teal-900 text-sm font-bold font-sans leading-5">Penerimaan<br/>Barang (GRN)</div>
+                    </Link>
+                    <Link href="/pembelian/uang-muka" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-amber-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-amber-200 flex flex-col justify-center items-center cursor-pointer hover:bg-amber-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-amber-600 text-[28px]">account_balance_wallet</span>
+                      </div>
+                      <div className="text-center text-amber-900 text-sm font-bold font-sans leading-5">Uang Muka<br/>(DP)</div>
+                    </Link>
+                    <Link href="/pembelian/faktur" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-orange-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-orange-200 flex flex-col justify-center items-center cursor-pointer hover:bg-orange-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-orange-600 text-[28px]">receipt_long</span>
+                      </div>
+                      <div className="text-center text-orange-900 text-sm font-bold font-sans leading-5">Faktur<br/>Pembelian</div>
+                    </Link>
+                    <Link href="/pembelian/pembayaran" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-emerald-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-emerald-200 flex flex-col justify-center items-center cursor-pointer hover:bg-emerald-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-emerald-600 text-[28px]">payments</span>
+                      </div>
+                      <div className="text-center text-emerald-900 text-sm font-bold font-sans leading-5">Pembayaran<br/>Pembelian</div>
+                    </Link>
+                    <Link href="/pembelian/retur" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-rose-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-rose-200 flex flex-col justify-center items-center cursor-pointer hover:bg-rose-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-rose-600 text-[28px]">assignment_return</span>
+                      </div>
+                      <div className="text-center text-rose-900 text-sm font-bold font-sans leading-5">Retur<br/>Pembelian</div>
+                    </Link>
+                    <Link href="/buku-besar/vendor" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-slate-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-slate-200 flex flex-col justify-center items-center cursor-pointer hover:bg-slate-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-slate-600 text-[28px]">storefront</span>
+                      </div>
+                      <div className="text-center text-slate-900 text-sm font-bold font-sans leading-5">Master<br/>Vendor</div>
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeSubmenu === 'laporan' && (
+              <div
+                className="absolute pl-2 animate-in fade-in zoom-in-95 duration-200"
+                style={{ top: Math.max(16, Math.min(submenuTop, typeof window !== 'undefined' ? window.innerHeight - 360 : submenuTop)) }}
+                onMouseEnter={() => { if (submenuTimeout.current) clearTimeout(submenuTimeout.current) }}
+                onMouseLeave={handleMouseLeaveMenu}
+              >
+                <div className="w-[540px] max-h-[85vh] overflow-y-auto p-6 bg-white rounded-xl outline outline-1 outline-offset-[-1px] outline-slate-200 shadow-2xl flex flex-col justify-start items-start gap-4">
+                  <div className="self-stretch pb-2 border-b border-slate-100 flex flex-col justify-start items-start">
+                    <div className="justify-center text-slate-800 text-lg font-bold font-sans leading-7">Laporan Keuangan</div>
+                  </div>
+                  <div className="self-stretch grid grid-cols-3 gap-3">
+                    <Link href="/laporan-keuangan?tab=laba_rugi" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-emerald-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-emerald-200 flex flex-col justify-center items-center cursor-pointer hover:bg-emerald-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-emerald-600 text-[28px]">trending_up</span>
+                      </div>
+                      <div className="text-center text-emerald-900 text-sm font-bold font-sans leading-5">Laba Rugi</div>
+                    </Link>
+                    <Link href="/laporan-keuangan?tab=arus_kas" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-teal-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-teal-200 flex flex-col justify-center items-center cursor-pointer hover:bg-teal-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-teal-600 text-[28px]">swap_vert</span>
+                      </div>
+                      <div className="text-center text-teal-900 text-sm font-bold font-sans leading-5">Arus Kas</div>
+                    </Link>
+                    <Link href="/laporan-keuangan?tab=proyeksi_kas" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-amber-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-amber-200 flex flex-col justify-center items-center cursor-pointer hover:bg-amber-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-amber-600 text-[28px]">query_stats</span>
+                      </div>
+                      <div className="text-center text-amber-900 text-sm font-bold font-sans leading-5">Proyeksi<br/>Kebutuhan Kas</div>
+                    </Link>
+                    <Link href="/laporan-keuangan?tab=neraca" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-blue-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-blue-200 flex flex-col justify-center items-center cursor-pointer hover:bg-blue-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-blue-600 text-[28px]">balance</span>
+                      </div>
+                      <div className="text-center text-blue-900 text-sm font-bold font-sans leading-5">Neraca</div>
+                    </Link>
+                    <Link href="/laporan-keuangan?tab=perubahan_ekuitas" onClick={() => setActiveSubmenu(null)} className="h-28 p-3 bg-indigo-50 rounded-lg outline outline-1 outline-offset-[-1px] outline-indigo-200 flex flex-col justify-center items-center cursor-pointer hover:bg-indigo-100 transition-colors block text-inherit no-underline">
+                      <div className="pb-1.5 flex flex-col justify-start items-center">
+                        <span className="material-icons-round text-indigo-600 text-[28px]">pie_chart</span>
+                      </div>
+                      <div className="text-center text-indigo-900 text-sm font-bold font-sans leading-5">Perubahan<br/>Ekuitas Pemilik</div>
+                    </Link>
                   </div>
                 </div>
               </div>

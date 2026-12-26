@@ -4,7 +4,7 @@ import { PresensiRepository } from '@/server/repositories/presensi.repository';
 import { resolvePegawaiForCaller } from '@/server/utils/resolvePegawaiCaller';
 import { findNearestSatelit, validateGpsIntegrity } from '@/lib/geofence';
 import { compareFaceEmbeddings } from '@/lib/faceCompare';
-import { evaluateCheckInStatus, getTodayWibDateString } from '@/lib/presensiTime';
+import { evaluateCheckInStatus, getTodayWibDateString, isPastoralPegawai } from '@/lib/presensiTime';
 import { uploadBase64ImageToR2 } from '@/server/utils/r2Presensi';
 
 const presensiRepository = new PresensiRepository();
@@ -96,7 +96,11 @@ export async function POST(request: NextRequest) {
     }
 
     const photoUrl = await uploadBase64ImageToR2(photoBase64, 'selfies');
-    const status = evaluateCheckInStatus(new Date(), settings.late_cutoff_time);
+    const isPastoral = isPastoralPegawai(pegawai);
+    const cutoffTime = isPastoral
+      ? settings.late_cutoff_time_pastoral
+      : settings.late_cutoff_time;
+    const status = evaluateCheckInStatus(new Date(), cutoffTime);
     const resolvedSatelitId = geo.satelit?.id ?? pegawai.satelit_id ?? null;
     const resolvedSatelitName = lokasiMode === 'WFH' ? 'WFH / Bebas Lokasi' : (geo.satelit?.nama_satelit || 'Kantor Gereja');
     const resolvedDistance = Number.isFinite(geo.distanceMeters) ? geo.distanceMeters : 0;

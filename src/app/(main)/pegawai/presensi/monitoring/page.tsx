@@ -103,10 +103,12 @@ export default function PresensiMonitoringPage() {
     face_match_threshold: 0.4,
     anti_fake_gps_enabled: true,
     late_cutoff_time: '08:15',
+    late_cutoff_time_pastoral: '09:00',
   });
   const [thresholdPctDraft, setThresholdPctDraft] = useState<number>(40);
   const [antiFakeGpsDraft, setAntiFakeGpsDraft] = useState<boolean>(true);
   const [lateCutoffDraft, setLateCutoffDraft] = useState<string>('08:15');
+  const [lateCutoffPastoralDraft, setLateCutoffPastoralDraft] = useState<string>('09:00');
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [empSearch, setEmpSearch] = useState('');
@@ -203,10 +205,16 @@ export default function PresensiMonitoringPage() {
         setSatelits(json.data.satelits || []);
         setEmployeesSetup(json.data.employeesSetup || []);
         if (json.data.settings) {
-          setPresensiSettings(json.data.settings);
+          setPresensiSettings({
+            face_match_threshold: Number(json.data.settings.face_match_threshold ?? 0.4),
+            anti_fake_gps_enabled: Boolean(json.data.settings.anti_fake_gps_enabled ?? true),
+            late_cutoff_time: String(json.data.settings.late_cutoff_time || '08:15'),
+            late_cutoff_time_pastoral: String(json.data.settings.late_cutoff_time_pastoral || '09:00'),
+          });
           setThresholdPctDraft(Math.round(Number(json.data.settings.face_match_threshold ?? 0.4) * 100));
           setAntiFakeGpsDraft(Boolean(json.data.settings.anti_fake_gps_enabled ?? true));
           setLateCutoffDraft(String(json.data.settings.late_cutoff_time || '08:15'));
+          setLateCutoffPastoralDraft(String(json.data.settings.late_cutoff_time_pastoral || '09:00'));
         }
         if (!editSatelitId && json.data.satelits?.length > 0) {
           const first = json.data.satelits[0];
@@ -446,6 +454,7 @@ export default function PresensiMonitoringPage() {
           faceMatchThreshold: thresholdPctDraft / 100,
           antiFakeGpsEnabled: antiFakeGpsDraft,
           lateCutoffTime: lateCutoffDraft,
+          lateCutoffTimePastoral: lateCutoffPastoralDraft,
         }),
       });
       const json = await res.json();
@@ -662,7 +671,7 @@ export default function PresensiMonitoringPage() {
         </div>
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
           <div className="flex items-center gap-2 text-amber-600 text-xs font-bold uppercase">
-            <Clock className="w-4 h-4" /> Terlambat (&gt;{presensiSettings.late_cutoff_time})
+            <Clock className="w-4 h-4 shrink-0" /> Terlambat (&gt;{presensiSettings.late_cutoff_time} / Pdt &gt;{presensiSettings.late_cutoff_time_pastoral})
           </div>
           <div className="text-2xl font-black text-amber-600 mt-1">{stats.terlambat}</div>
         </div>
@@ -1366,23 +1375,42 @@ export default function PresensiMonitoringPage() {
               </button>
             </div>
 
-            <div className="p-4 rounded-2xl border border-slate-200 bg-white flex items-center justify-between gap-4">
+            <div className="p-4 rounded-2xl border border-slate-200 bg-white flex flex-col gap-3">
               <div className="flex items-start gap-3">
                 <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <div className="text-sm font-extrabold text-slate-900">Batas Jam Terlambat (WIB)</div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Check-In setelah jam ini otomatis berstatus Terlambat.
+                    Check-In setelah jam ini otomatis berstatus Terlambat sesuai kategori pegawai.
                   </p>
                 </div>
               </div>
-              <input
-                type="time"
-                disabled={!canManage}
-                value={lateCutoffDraft}
-                onChange={(e) => setLateCutoffDraft(e.target.value || '08:15')}
-                className="h-10 px-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 bg-slate-50"
-              />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    Staf Non-Pastoral
+                  </label>
+                  <input
+                    type="time"
+                    disabled={!canManage}
+                    value={lateCutoffDraft}
+                    onChange={(e) => setLateCutoffDraft(e.target.value || '08:15')}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    Pastoral / Gembala / Pdt
+                  </label>
+                  <input
+                    type="time"
+                    disabled={!canManage}
+                    value={lateCutoffPastoralDraft}
+                    onChange={(e) => setLateCutoffPastoralDraft(e.target.value || '09:00')}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-900 bg-slate-50"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1677,19 +1705,25 @@ export default function PresensiMonitoringPage() {
                           <p className="text-[11px] text-slate-500 mb-2">
                             {formatWibDateTime(v.waktu_kunjungan)} · {v.notes}
                           </p>
-                          <a
-                            href={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Klik untuk buka foto ukuran penuh"
-                            className="block"
-                          >
-                            <img
-                              src={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
-                              alt="Selfie Visit"
-                              className="w-full max-h-56 object-cover rounded-lg border border-slate-200 hover:opacity-95 transition-opacity"
-                            />
-                          </a>
+                          {v.selfie_url ? (
+                            <a
+                              href={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Klik untuk buka foto ukuran penuh"
+                              className="block"
+                            >
+                              <img
+                                src={presensiMediaToProxy(v.selfie_url) || v.selfie_url}
+                                alt="Foto Visit"
+                                className="w-full max-h-56 object-cover rounded-lg border border-slate-200 hover:opacity-95 transition-opacity"
+                              />
+                            </a>
+                          ) : (
+                            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-400 italic">
+                              Tidak ada foto kunjungan dilampirkan.
+                            </div>
+                          )}
                         </div>
                       ))}
 

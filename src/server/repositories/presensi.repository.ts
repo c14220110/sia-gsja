@@ -7,6 +7,7 @@ export interface PresensiSettings {
   face_match_threshold: number;
   anti_fake_gps_enabled: boolean;
   late_cutoff_time: string;
+  late_cutoff_time_pastoral: string;
 }
 
 export interface PegawaiPresensiProfile {
@@ -18,6 +19,7 @@ export interface PegawaiPresensiProfile {
   nama_satelit: string | null;
   nama_jabatan: string | null;
   nama_departemen: string | null;
+  role_names?: string[];
   face_descriptor: number[] | null;
   face_photo_url: string | null;
   face_enrolled_at: string | null;
@@ -83,7 +85,7 @@ export interface KunjunganRecord {
   lat: number;
   lng: number;
   gps_accuracy: number | null;
-  selfie_url: string;
+  selfie_url: string | null;
   notes: string;
 }
 
@@ -107,6 +109,19 @@ export class PresensiRepository {
         s.nama_satelit,
         jp.nama_jabatan,
         d.nama_departemen,
+        COALESCE(
+          (
+            SELECT ARRAY_AGG(DISTINCT r.nama_role)
+            FROM public.pengguna u_r
+            JOIN public.user_role ur_r ON ur_r.user_id = u_r.id
+            JOIN public.role r ON r.id = ur_r.role_id
+            WHERE (p.user_id IS NOT NULL AND u_r.id = p.user_id)
+               OR (u_r.jemaat_id IS NOT NULL AND p.jemaat_id = u_r.jemaat_id)
+               OR (u_r.email IS NOT NULL AND u_r.email <> '' AND LOWER(p.email_pribadi) = LOWER(u_r.email))
+               OR (u_r.no_hp IS NOT NULL AND u_r.no_hp <> '' AND p.no_hp = u_r.no_hp)
+          ),
+          '{}'::text[]
+        ) AS role_names,
         p.face_descriptor,
         p.face_photo_url,
         p.face_enrolled_at,
@@ -143,6 +158,19 @@ export class PresensiRepository {
         s.nama_satelit,
         jp.nama_jabatan,
         d.nama_departemen,
+        COALESCE(
+          (
+            SELECT ARRAY_AGG(DISTINCT r.nama_role)
+            FROM public.pengguna u_r
+            JOIN public.user_role ur_r ON ur_r.user_id = u_r.id
+            JOIN public.role r ON r.id = ur_r.role_id
+            WHERE (p.user_id IS NOT NULL AND u_r.id = p.user_id)
+               OR (u_r.jemaat_id IS NOT NULL AND p.jemaat_id = u_r.jemaat_id)
+               OR (u_r.email IS NOT NULL AND u_r.email <> '' AND LOWER(p.email_pribadi) = LOWER(u_r.email))
+               OR (u_r.no_hp IS NOT NULL AND u_r.no_hp <> '' AND p.no_hp = u_r.no_hp)
+          ),
+          '{}'::text[]
+        ) AS role_names,
         p.face_descriptor,
         p.face_photo_url,
         p.face_enrolled_at,
@@ -224,7 +252,7 @@ export class PresensiRepository {
   async getPresensiSettings(): Promise<PresensiSettings> {
     try {
       const res = await pool.query(
-        `SELECT face_match_threshold, anti_fake_gps_enabled, late_cutoff_time
+        `SELECT face_match_threshold, anti_fake_gps_enabled, late_cutoff_time, late_cutoff_time_pastoral
          FROM public.presensi_settings
          WHERE id = 1
          LIMIT 1`
@@ -234,6 +262,7 @@ export class PresensiRepository {
           face_match_threshold: Number(res.rows[0].face_match_threshold ?? 0.4),
           anti_fake_gps_enabled: Boolean(res.rows[0].anti_fake_gps_enabled ?? true),
           late_cutoff_time: String(res.rows[0].late_cutoff_time || '08:15'),
+          late_cutoff_time_pastoral: String(res.rows[0].late_cutoff_time_pastoral || '09:00'),
         };
       }
     } catch {
@@ -243,6 +272,7 @@ export class PresensiRepository {
       face_match_threshold: 0.4,
       anti_fake_gps_enabled: true,
       late_cutoff_time: '08:15',
+      late_cutoff_time_pastoral: '09:00',
     };
   }
 
@@ -250,25 +280,34 @@ export class PresensiRepository {
     faceMatchThreshold: number;
     antiFakeGpsEnabled: boolean;
     lateCutoffTime: string;
+    lateCutoffTimePastoral: string;
     actorUserId: number;
   }): Promise<PresensiSettings> {
     const res = await pool.query(
       `INSERT INTO public.presensi_settings
-         (id, face_match_threshold, anti_fake_gps_enabled, late_cutoff_time, updated_at, updated_by)
-       VALUES (1, $1, $2, $3, NOW(), $4)
+         (id, face_match_threshold, anti_fake_gps_enabled, late_cutoff_time, late_cutoff_time_pastoral, updated_at, updated_by)
+       VALUES (1, $1, $2, $3, $4, NOW(), $5)
        ON CONFLICT (id) DO UPDATE SET
          face_match_threshold = EXCLUDED.face_match_threshold,
          anti_fake_gps_enabled = EXCLUDED.anti_fake_gps_enabled,
          late_cutoff_time = EXCLUDED.late_cutoff_time,
+         late_cutoff_time_pastoral = EXCLUDED.late_cutoff_time_pastoral,
          updated_at = NOW(),
          updated_by = EXCLUDED.updated_by
-       RETURNING face_match_threshold, anti_fake_gps_enabled, late_cutoff_time`,
-      [params.faceMatchThreshold, params.antiFakeGpsEnabled, params.lateCutoffTime, params.actorUserId]
+       RETURNING face_match_threshold, anti_fake_gps_enabled, late_cutoff_time, late_cutoff_time_pastoral`,
+      [
+        params.faceMatchThreshold,
+        params.antiFakeGpsEnabled,
+        params.lateCutoffTime,
+        params.lateCutoffTimePastoral,
+        params.actorUserId,
+      ]
     );
     return {
       face_match_threshold: Number(res.rows[0].face_match_threshold),
       anti_fake_gps_enabled: Boolean(res.rows[0].anti_fake_gps_enabled),
       late_cutoff_time: String(res.rows[0].late_cutoff_time),
+      late_cutoff_time_pastoral: String(res.rows[0].late_cutoff_time_pastoral || '09:00'),
     };
   }
 
@@ -363,6 +402,17 @@ export class PresensiRepository {
          check_in_accuracy, check_in_distance_m, check_in_satelit_id,
          check_in_photo_url, check_in_face_score, check_in_status
        ) VALUES ($1, $2::date, NOW(), $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (pegawai_id, tanggal) DO UPDATE SET
+         check_in_at = NOW(),
+         check_in_lat = EXCLUDED.check_in_lat,
+         check_in_lng = EXCLUDED.check_in_lng,
+         check_in_accuracy = EXCLUDED.check_in_accuracy,
+         check_in_distance_m = EXCLUDED.check_in_distance_m,
+         check_in_satelit_id = EXCLUDED.check_in_satelit_id,
+         check_in_photo_url = EXCLUDED.check_in_photo_url,
+         check_in_face_score = EXCLUDED.check_in_face_score,
+         check_in_status = EXCLUDED.check_in_status,
+         updated_at = NOW()
        RETURNING *`,
       [
         params.pegawaiId,
@@ -434,6 +484,37 @@ export class PresensiRepository {
     return res.rows[0];
   }
 
+  async upsertOverview(params: {
+    pegawaiId: number;
+    tanggal: string;
+    overviewNote: string | null;
+    attachmentUrl?: string | null;
+    attachmentName?: string | null;
+  }): Promise<PresensiRecord> {
+    const res = await pool.query(
+      `INSERT INTO public.pegawai_presensi (
+         pegawai_id, tanggal, check_in_at, check_in_status,
+         overview_note, overview_attachment_url, overview_attachment_name,
+         overview_updated_at, updated_at
+       ) VALUES ($1, $2::date, NULL, NULL, $3, $4, $5, NOW(), NOW())
+       ON CONFLICT (pegawai_id, tanggal) DO UPDATE SET
+         overview_note = EXCLUDED.overview_note,
+         overview_attachment_url = COALESCE(EXCLUDED.overview_attachment_url, public.pegawai_presensi.overview_attachment_url),
+         overview_attachment_name = COALESCE(EXCLUDED.overview_attachment_name, public.pegawai_presensi.overview_attachment_name),
+         overview_updated_at = NOW(),
+         updated_at = NOW()
+       RETURNING *`,
+      [
+        params.pegawaiId,
+        params.tanggal,
+        params.overviewNote,
+        params.attachmentUrl ?? null,
+        params.attachmentName ?? null,
+      ]
+    );
+    return res.rows[0];
+  }
+
   async addKunjungan(params: {
     presensiId: number | null;
     pegawaiId: number;
@@ -444,7 +525,7 @@ export class PresensiRepository {
     lat: number;
     lng: number;
     gpsAccuracy: number;
-    selfieUrl: string;
+    selfieUrl: string | null;
     notes: string;
   }): Promise<KunjunganRecord> {
     const res = await pool.query(

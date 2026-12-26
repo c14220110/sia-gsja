@@ -319,11 +319,17 @@ export const CalendarHistoryTab: React.FC<CalendarHistoryTabProps> = ({ pegawaiI
                       key={v.id}
                       className="rounded-xl border border-slate-200 p-2.5 flex gap-3 items-start"
                     >
-                      <img
-                        src={v.selfie_url}
-                        alt="Selfie Visit"
-                        className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
-                      />
+                      {v.selfie_url ? (
+                        <img
+                          src={v.selfie_url}
+                          alt="Foto Visit"
+                          className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center text-slate-400">
+                          <MapPin className="w-5 h-5" weight="duotone" />
+                        </div>
+                      )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-slate-900 truncate">

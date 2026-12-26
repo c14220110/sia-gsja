@@ -139,17 +139,20 @@ export async function POST(request: NextRequest) {
       const antiFakeGpsEnabled = Boolean(body.antiFakeGpsEnabled ?? true);
       const rawCutoff = String(body.lateCutoffTime || '08:15').trim();
       const lateCutoffTime = /^\d{2}:\d{2}$/.test(rawCutoff) ? rawCutoff : '08:15';
+      const rawCutoffPastoral = String(body.lateCutoffTimePastoral || '09:00').trim();
+      const lateCutoffTimePastoral = /^\d{2}:\d{2}$/.test(rawCutoffPastoral) ? rawCutoffPastoral : '09:00';
 
       const saved = await presensiRepository.updatePresensiSettings({
         faceMatchThreshold: Math.round(faceMatchThreshold * 100) / 100,
         antiFakeGpsEnabled,
         lateCutoffTime,
+        lateCutoffTimePastoral,
         actorUserId: caller.user_id,
       });
       return NextResponse.json({
         success: true,
         data: saved,
-        message: `Pengaturan biometrik (minimal ${Math.round(saved.face_match_threshold * 100)}%) berhasil disimpan.`,
+        message: `Pengaturan biometrik (minimal ${Math.round(saved.face_match_threshold * 100)}%, staf ${saved.late_cutoff_time} / pastoral ${saved.late_cutoff_time_pastoral}) berhasil disimpan.`,
       });
     }
 

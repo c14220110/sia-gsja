@@ -24,6 +24,8 @@ export interface AttendanceHeroCardProps {
   checkInTime?: string | null;
   checkOutTime?: string | null;
   workDuration?: string | null;
+  cutoffTime?: string | null;
+  isPastoral?: boolean;
   hasCheckedIn: boolean;
   hasCheckedOut: boolean;
   isFaceEnrolled: boolean;
@@ -57,6 +59,8 @@ export const AttendanceHeroCard: React.FC<AttendanceHeroCardProps> = ({
   checkInTime,
   checkOutTime,
   workDuration,
+  cutoffTime = '08:15',
+  isPastoral = false,
   hasCheckedIn,
   hasCheckedOut,
   isFaceEnrolled,
@@ -85,7 +89,9 @@ export const AttendanceHeroCard: React.FC<AttendanceHeroCardProps> = ({
       {/* Top Bar: Schedule & Geofence Status */}
       <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-slate-600 truncate">
-          Jadwal Kerja · 08:00 - 14:00 WIB
+          {isPastoral
+            ? `Batas Masuk Pastoral · ${cutoffTime || '09:00'} WIB`
+            : `Batas Masuk · ${cutoffTime || '08:15'} WIB`}
         </span>
 
         <button
@@ -170,15 +176,25 @@ export const AttendanceHeroCard: React.FC<AttendanceHeroCardProps> = ({
       {/* Action Buttons */}
       <div className="px-4 pb-5 flex flex-col gap-2.5">
         {!isFaceEnrolled ? (
-          <button
-            type="button"
-            onClick={() => onOpenCamera('ENROLL')}
-            style={{ backgroundColor: brandColor }}
-            className="w-full py-3.5 px-4 rounded-xl text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md hover:opacity-95 active:scale-[0.99] transition-all"
-          >
-            <Camera className="w-5 h-5" weight="bold" />
-            <span>Daftarkan Wajah Saya (1x)</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => onOpenCamera('ENROLL')}
+              style={{ backgroundColor: brandColor }}
+              className="w-full py-3.5 px-4 rounded-xl text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md hover:opacity-95 active:scale-[0.99] transition-all"
+            >
+              <Camera className="w-5 h-5" weight="bold" />
+              <span>Daftarkan Wajah Saya (1x)</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenVisit}
+              className="w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-slate-50 active:scale-[0.99] transition-all"
+            >
+              <PlusCircle className="w-4 h-4 text-[#3B1F3D]" weight="bold" />
+              <span>Tambah Visit / Kunjungan</span>
+            </button>
+          </>
         ) : !hasCheckedIn ? (
           <>
             <button
@@ -205,6 +221,14 @@ export const AttendanceHeroCard: React.FC<AttendanceHeroCardProps> = ({
                   <span>Clock In Sekarang (Wajah)</span>
                 </>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenVisit}
+              className="w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-slate-50 active:scale-[0.99] transition-all"
+            >
+              <PlusCircle className="w-4 h-4 text-[#3B1F3D]" weight="bold" />
+              <span>Tambah Visit / Kunjungan</span>
             </button>
           </>
         ) : !hasCheckedOut ? (

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCallerFromRequest } from '@/server/utils/getCallerFromRequest';
 import { PresensiRepository } from '@/server/repositories/presensi.repository';
 import { resolvePegawaiForCaller } from '@/server/utils/resolvePegawaiCaller';
-import { getTodayWibDateString } from '@/lib/presensiTime';
+import { getTodayWibDateString, isPastoralPegawai } from '@/lib/presensiTime';
 
 const presensiRepository = new PresensiRepository();
 
@@ -13,9 +13,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [pegawai, satelits] = await Promise.all([
+    const [pegawai, satelits, settings] = await Promise.all([
       resolvePegawaiForCaller(presensiRepository, caller),
       presensiRepository.listActiveSatelit(),
+      presensiRepository.getPresensiSettings(),
     ]);
 
     const today = getTodayWibDateString();
@@ -25,6 +26,8 @@ export async function GET(request: NextRequest) {
         data: {
           pegawai: null,
           isFaceEnrolled: false,
+          isPastoral: false,
+          cutoffTime: settings.late_cutoff_time,
           today,
           presensi: null,
           visits: [],
@@ -37,6 +40,11 @@ export async function GET(request: NextRequest) {
       presensiRepository.getPresensiByDate(pegawai.id, today),
       presensiRepository.getKunjunganByDate(pegawai.id, today),
     ]);
+
+    const isPastoral = isPastoralPegawai(pegawai);
+    const cutoffTime = isPastoral
+      ? settings.late_cutoff_time_pastoral
+      : settings.late_cutoff_time;
 
     return NextResponse.json({
       success: true,
@@ -53,6 +61,8 @@ export async function GET(request: NextRequest) {
           face_enrolled_at: pegawai.face_enrolled_at,
         },
         isFaceEnrolled: Array.isArray(pegawai.face_descriptor) && pegawai.face_descriptor.length === 1024,
+        isPastoral,
+        cutoffTime,
         today,
         presensi,
         visits,

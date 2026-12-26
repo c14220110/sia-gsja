@@ -34,12 +34,6 @@ export async function PUT(request: NextRequest) {
 
     const today = getTodayWibDateString();
     const existing = await presensiRepository.getPresensiByDate(pegawai.id, today);
-    if (!existing?.check_in_at) {
-      return NextResponse.json(
-        { success: false, message: 'Silakan Check-In terlebih dahulu sebelum mengisi overview harian.' },
-        { status: 400 }
-      );
-    }
 
     let attachmentUrl: string | null = null;
     let attachmentName: string | null = null;
@@ -48,9 +42,10 @@ export async function PUT(request: NextRequest) {
       attachmentName = file.name;
     }
 
-    const updated = await presensiRepository.updateOverview({
-      presensiId: existing.id,
-      overviewNote: overviewNote || existing.overview_note || null,
+    const updated = await presensiRepository.upsertOverview({
+      pegawaiId: pegawai.id,
+      tanggal: today,
+      overviewNote: overviewNote || existing?.overview_note || null,
       attachmentUrl,
       attachmentName,
     });

@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Drawer } from 'vaul';
-import { Camera, MapPin, X, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
-import { useHumanCamera } from '@/hooks/useHumanCamera';
+import { Image as ImageIcon, MapPin, X, Loader2, Trash2, Upload } from 'lucide-react';
 import type { SatelitGeofence } from '@/lib/geofence';
 
 export interface VisitDrawerProps {
@@ -23,6 +22,47 @@ const KATEGORI_OPTIONS = [
   'Pelayanan Lapangan Lainnya',
 ];
 
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+
+async function compressVisitImage(file: File): Promise<File> {
+  if (!file.type.startsWith('image/')) return file;
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const MAX_DIM = 1600;
+      let { width, height } = img;
+      if (width > MAX_DIM || height > MAX_DIM) {
+        const ratio = Math.min(MAX_DIM / width, MAX_DIM / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(file);
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) return resolve(file);
+          const baseName = file.name.replace(/\.[^.]+$/, '') || 'visit-photo';
+          resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg', lastModified: Date.now() }));
+        },
+        'image/jpeg',
+        0.82
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
 export const VisitDrawer: React.FC<VisitDrawerProps> = ({
   isOpen,
   onClose,
@@ -31,8 +71,7 @@ export const VisitDrawer: React.FC<VisitDrawerProps> = ({
   pegawaiIdOverride,
   onSuccess,
 }) => {
-  const { videoRef, cameraReady, cameraError, restartCamera, captureLiveSelfieOnly } =
-    useHumanCamera(isOpen);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [kategori, setKategori] = useState(KATEGORI_OPTIONS[0]);
   const [locationType, setLocationType] = useState<'satelit' | 'bebas'>('satelit');
@@ -41,18 +80,52 @@ export const VisitDrawer: React.FC<VisitDrawerProps> = ({
   );
   const [lokasiBebas, setLokasiBebas] = useState('');
   const [notes, setNotes] = useState('');
-  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleTakeSelfie = () => {
-    setErrorMsg(null);
-    try {
-      const base64 = captureLiveSelfieOnly();
-      setCapturedPhoto(base64);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal mengambil foto selfie.');
+  useEffect(() => {
+    if (!satelitTujuanId && satelits[0]?.id) {
+      setSatelitTujuanId(String(satelits[0].id));
     }
+  }, [satelits, satelitTujuanId]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const handleClearPhoto = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setErrorMsg(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const normalizedType = file.type.toLowerCase();
+    if (!ALLOWED_IMAGE_TYPES.includes(normalizedType)) {
+      setErrorMsg('Format foto harus JPG, PNG, atau WebP.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      setErrorMsg('Ukuran foto maksimal 5MB.');
+      e.target.value = '';
+      return;
+    }
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -61,10 +134,6 @@ export const VisitDrawer: React.FC<VisitDrawerProps> = ({
 
     if (!coords) {
       setErrorMsg('Koordinat GPS wajib aktif sebelum mengirim kunjungan.');
-      return;
-    }
-    if (!capturedPhoto) {
-      setErrorMsg('Selfie langsung dari kamera wajib diambil.');
       return;
     }
     if (!notes.trim()) {
@@ -78,33 +147,56 @@ export const VisitDrawer: React.FC<VisitDrawerProps> = ({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/pegawai/presensi/visit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kategori,
-          satelitTujuanId: locationType === 'satelit' ? Number(satelitTujuanId) : null,
-          lokasiBebas: locationType === 'bebas' ? lokasiBebas.trim() : null,
-          lat: coords.lat,
-          lng: coords.lng,
-          accuracy: coords.accuracy,
-          photoBase64: capturedPhoto,
-          notes: notes.trim(),
-          pegawaiId: pegawaiIdOverride || undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.message || 'Gagal menyimpan kunjungan.');
+      const fd = new FormData();
+      fd.append('kategori', kategori);
+      if (locationType === 'satelit' && satelitTujuanId) {
+        fd.append('satelitTujuanId', satelitTujuanId);
+      }
+      if (locationType === 'bebas' && lokasiBebas.trim()) {
+        fd.append('lokasiBebas', lokasiBebas.trim());
+      }
+      fd.append('lat', String(coords.lat));
+      fd.append('lng', String(coords.lng));
+      fd.append('accuracy', String(coords.accuracy));
+      fd.append('notes', notes.trim());
+      if (pegawaiIdOverride) {
+        fd.append('pegawaiId', String(pegawaiIdOverride));
       }
 
-      setCapturedPhoto(null);
+      if (selectedFile) {
+        const readyFile = await compressVisitImage(selectedFile);
+        if (readyFile.size > MAX_PHOTO_BYTES) {
+          throw new Error('Ukuran foto melebihi batas 5MB.');
+        }
+        fd.append('photo', readyFile);
+      }
+
+      const res = await fetch('/api/pegawai/presensi/visit', {
+        method: 'POST',
+        body: fd,
+      });
+      if (res.status === 413) {
+        throw new Error('Ukuran foto terlalu besar untuk server (maks. 4MB).');
+      }
+      const rawText = await res.text();
+      let json: { success?: boolean; message?: string } | null = null;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        throw new Error(res.ok ? 'Respons server tidak valid.' : `Gagal menyimpan kunjungan (HTTP ${res.status}).`);
+      }
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.message || 'Gagal menyimpan kunjungan.');
+      }
+
+      handleClearPhoto();
       setNotes('');
       setLokasiBebas('');
       onSuccess(json.message || 'Kunjungan berhasil dicatat!');
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Terjadi kesalahan saat menyimpan kunjungan.');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan kunjungan.';
+      setErrorMsg(message);
     } finally {
       setSubmitting(false);
     }
@@ -123,7 +215,7 @@ export const VisitDrawer: React.FC<VisitDrawerProps> = ({
                 Tambah Visit / Kunjungan Pastoral
               </Drawer.Title>
               <p className="text-xs text-slate-500 mt-0.5">
-                Selfie langsung + GPS otomatis + catatan kegiatan per kunjungan
+                GPS otomatis + catatan kegiatan · foto dari album (opsional)
               </p>
             </div>
             <button
@@ -205,64 +297,63 @@ export const VisitDrawer: React.FC<VisitDrawerProps> = ({
               )}
             </div>
 
-            {/* Selfie Live Camera */}
+            {/* Optional Album / Gallery Photo Upload */}
             <div>
               <label className="text-xs font-bold text-slate-600 uppercase tracking-wide block mb-1">
-                Selfie Bukti Kunjungan (Wajib Kamera Langsung)
+                Foto Bukti Kunjungan (Opsional)
               </label>
-              <div className="relative w-full h-48 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
-                {capturedPhoto ? (
-                  <img
-                    src={capturedPhoto}
-                    alt="Preview Selfie Visit"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="w-full h-full object-cover -scale-x-100"
-                  />
-                )}
-                {cameraError && !capturedPhoto && (
-                  <div className="absolute inset-0 bg-slate-900/90 flex flex-col items-center justify-center text-white p-3 text-center gap-2">
-                    <ShieldAlert className="w-6 h-6 text-amber-400" />
-                    <span className="text-[11px]">{cameraError}</span>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+
+              {previewUrl ? (
+                <div className="space-y-2">
+                  <div className="relative w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+                    <img
+                      src={previewUrl}
+                      alt="Preview Foto Kunjungan"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={restartCamera}
-                      className="px-2.5 py-1 rounded-lg bg-white text-slate-900 text-[11px] font-bold"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5"
                     >
-                      Buka Ulang Kamera
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Ganti Foto</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearPhoto}
+                      className="py-2 rounded-xl border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 flex items-center justify-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Hapus Foto</span>
                     </button>
                   </div>
-                )}
-              </div>
-
-              <div className="mt-2 flex gap-2">
-                {capturedPhoto ? (
-                  <button
-                    type="button"
-                    onClick={() => setCapturedPhoto(null)}
-                    className="w-full py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 flex items-center justify-center gap-1.5"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Foto Ulang</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!cameraReady}
-                    onClick={handleTakeSelfie}
-                    className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>Jepret Selfie Sekarang</span>
-                  </button>
-                )}
-              </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-5 px-4 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors flex flex-col items-center justify-center gap-1.5 text-slate-600"
+                >
+                  <ImageIcon className="w-7 h-7 text-[#3B1F3D]" />
+                  <span className="text-xs font-bold text-slate-800">
+                    Pilih Foto dari Album / Galeri
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    JPG, PNG, atau WebP (maks. 5MB) · Boleh dikosongkan
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* GPS Metadata Pill */}

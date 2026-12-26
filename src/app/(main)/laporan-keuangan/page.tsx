@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FileSpreadsheet,
   Printer,
@@ -43,6 +44,13 @@ const TABS: { key: LaporanTab; label: string; shortLabel: string }[] = [
   { key: 'laba_rugi', label: 'Laba Rugi (3 Menu)', shortLabel: 'Laba Rugi' },
   { key: 'realisasi_anggaran', label: 'Realisasi Anggaran', shortLabel: 'Anggaran' },
 ];
+
+const VALID_TABS: LaporanTab[] = TABS.map((t) => t.key);
+
+function parseTabParam(raw: string | null): LaporanTab | null {
+  if (!raw) return null;
+  return VALID_TABS.includes(raw as LaporanTab) ? (raw as LaporanTab) : null;
+}
 
 function fmtIDR(raw: number | null | undefined): string {
   const n = Number(raw ?? 0);
@@ -90,11 +98,27 @@ async function loadLogoDataUrl(): Promise<string | null> {
   }
 }
 
-export default function LaporanKeuanganPage() {
+function LaporanKeuanganContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 7 }, (_, i) => currentYear - 4 + i);
 
-  const [activeTab, setActiveTab] = useState<LaporanTab>('perubahan_ekuitas');
+  const [activeTab, setActiveTab] = useState<LaporanTab>(() => parseTabParam(tabParam) ?? 'perubahan_ekuitas');
+
+  useEffect(() => {
+    const nextTab = parseTabParam(tabParam);
+    if (nextTab) {
+      setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
+    }
+  }, [tabParam]);
+
+  const handleSelectTab = (key: LaporanTab) => {
+    setActiveTab(key);
+    router.replace(`/laporan-keuangan?tab=${key}`, { scroll: false });
+  };
   const [lrMode, setLrMode] = useState<LabaRugiMode>('standar');
   const [tahun, setTahun] = useState<number>(currentYear);
   const [startDate, setStartDate] = useState<string>(`${currentYear}-01-01`);
@@ -744,7 +768,7 @@ export default function LaporanKeuanganPage() {
                   <button
                     key={t.key}
                     type="button"
-                    onClick={() => setActiveTab(t.key)}
+                    onClick={() => handleSelectTab(t.key)}
                     className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
                       isActive
                         ? 'bg-slate-900 text-white shadow-sm'
@@ -2192,5 +2216,20 @@ function RealisasiTableCard({
         </table>
       </div>
     </div>
+  );
+}
+
+export default function LaporanKeuanganPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="w-full flex items-center justify-center py-20 text-slate-500">
+          <RefreshCw className="w-6 h-6 animate-spin text-indigo-600 mr-2" />
+          <span className="text-sm font-semibold">Memuat laporan keuangan...</span>
+        </div>
+      }
+    >
+      <LaporanKeuanganContent />
+    </Suspense>
   );
 }

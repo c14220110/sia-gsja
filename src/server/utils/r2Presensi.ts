@@ -104,25 +104,36 @@ export async function uploadBase64ImageToR2(
   return `${process.env.NEXT_PUBLIC_R2_PUBLIC_URL}/${key}`;
 }
 
-export async function uploadFileToR2(file: File, folder: 'attachments'): Promise<string> {
+export async function uploadFileToR2(
+  file: File,
+  folder: 'attachments' | 'visits'
+): Promise<string> {
   if (file.size > 5 * 1024 * 1024) {
-    throw new Error('Ukuran lampiran maksimal 5MB');
+    throw new Error(folder === 'visits' ? 'Ukuran foto maksimal 5MB' : 'Ukuran lampiran maksimal 5MB');
   }
 
-  const allowedTypes = [
-    'image/jpeg',
-    'image/jpg',
-    'image/png',
-    'image/webp',
-    'application/pdf',
-  ];
-  if (!allowedTypes.includes(file.type)) {
-    throw new Error('Format lampiran harus JPG, PNG, WebP, atau PDF');
+  const imageTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+  const allowedTypes =
+    folder === 'visits' ? imageTypes : [...imageTypes, 'application/pdf'];
+  const normalizedType = file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase();
+  if (!allowedTypes.includes(normalizedType)) {
+    throw new Error(
+      folder === 'visits'
+        ? 'Format foto harus JPG, PNG, atau WebP'
+        : 'Format lampiran harus JPG, PNG, WebP, atau PDF'
+    );
   }
 
   const bytes = await file.arrayBuffer();
   const buffer = Buffer.from(bytes);
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
+  const mimeExtMap: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'application/pdf': 'pdf',
+  };
+  const rawExt = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : '';
+  const ext = rawExt && /^[a-z0-9]+$/.test(rawExt) ? rawExt : mimeExtMap[normalizedType] || 'bin';
   const key = `presensi/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
   await r2Client.send(
@@ -130,7 +141,7 @@ export async function uploadFileToR2(file: File, folder: 'attachments'): Promise
       Bucket: process.env.R2_BUCKET_NAME!,
       Key: key,
       Body: buffer,
-      ContentType: file.type,
+      ContentType: normalizedType,
       CacheControl: 'public, max-age=31536000',
     })
   );

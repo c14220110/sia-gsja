@@ -31,6 +31,24 @@ export function evaluateCheckInStatus(
   return totalMinutes > cutoffH * 60 + cutoffM ? 'TERLAMBAT' : 'TEPAT_WAKTU';
 }
 
+export interface PastoralCheckProfile {
+  nama_jabatan?: string | null;
+  nama_departemen?: string | null;
+  role_names?: string[] | null;
+}
+
+const PASTORAL_PATTERN = /(pastoral|gembala|pendeta|\bpdt\b)/i;
+
+export function isPastoralPegawai(profile?: PastoralCheckProfile | null): boolean {
+  if (!profile) return false;
+  if (profile.nama_jabatan && PASTORAL_PATTERN.test(profile.nama_jabatan)) return true;
+  if (profile.nama_departemen && PASTORAL_PATTERN.test(profile.nama_departemen)) return true;
+  if (Array.isArray(profile.role_names)) {
+    return profile.role_names.some((r) => typeof r === 'string' && PASTORAL_PATTERN.test(r));
+  }
+  return false;
+}
+
 export function formatWorkedMinutes(minutes: number): string {
   if (!minutes || minutes <= 0) return '0j 0m';
   const h = Math.floor(minutes / 60);
