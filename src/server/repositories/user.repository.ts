@@ -54,6 +54,7 @@ export class UserRepository {
          OR no_hp = $1
          OR REGEXP_REPLACE(REGEXP_REPLACE(COALESCE(no_hp, ''), '[^0-9]', '', 'g'), '^62', '0') = $2
          OR username = $1
+      ORDER BY is_active DESC, (LOWER(username) = LOWER($1)) DESC, id DESC
       LIMIT 1;
     `;
     const result = await pool.query(query, [trimmed, normPhone]);
